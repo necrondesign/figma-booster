@@ -14,15 +14,19 @@ recoverable from the code.
 
 ## 1. Build & workflow
 
-- **Two source files only:**
-  - `src/code.ts` — plugin sandbox (the "main thread"). Compiled by `tsc`.
+- **Plugin sources:**
+  - `src/code.ts` — plugin sandbox (the "main thread").
+  - `src/mcp-commands.ts` — Cursor Talk to Figma command handlers, bundled into the sandbox.
+    Vendored from the MIT-licensed upstream; analytics and its second plugin bootstrap are removed.
   - `ui.html` — the UI iframe. **Not compiled** — `manifest.json` references it directly.
-- **Build:** `npm run build` (= `tsc`, target ES2017, strict) → `dist/src/code.js`.
-  - After editing **code.ts** → run `npm run build`.
-  - After editing **ui.html** → **no build**; verify the script block with
+  - `tools/mcp-socket.mjs` — local Node.js WebSocket relay; no Bun required.
+- **Build:** `npm run build` (= strict `tsc --noEmit` + esbuild IIFE bundle, target ES2017) →
+  `dist/src/code.js`.
+  - After editing **src/*.ts** → run `npm run build`.
+  - After editing **ui.html** → **no build**; verify every script block with
     `node --check` (extract `/<script>([\s\S]*?)<\/script>/`). It is plain browser JS.
 - **manifest.json:** `main: dist/src/code.js`, `ui: ui.html`, `networkAccess` allows
-  `translate.googleapis.com` (used by the translator).
+  `translate.googleapis.com`, `api.figma.com`, and `ws://localhost:3055` for MCP.
 - **Verifying:** the user (Stepan) checks in Figma himself. **Do NOT use browser-preview
   tools** unless asked. For UI logic you can simulate `ui.html`'s script in Node with a
   mock `document`/`parent` (see how prior sessions tested `composeTools`/pet logic).
@@ -62,11 +66,21 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 - State get/save: `get-order`/`save-order`, `get-theme`/`save-theme`, `get-custom`/`save-custom`,
   `get-removed`/`save-removed`, `get-wf`/`save-wf`, `set-pos`, `reset-all`. (`pick-target` persists
   the chosen target in `clientStorage` key `masterTarget`; `reset-all` clears it.)
+- MCP: `get-mcp-settings` / `save-mcp-settings` (persisted key `mcpSettings`),
+  `get-mcp-context` → `mcp-context` `{fileKey,fileName}`, and
+  `execute-command` `{id,command,params,targetFileKey}` → `executeMcpCommand` in `src/mcp-commands.ts`.
+  The UI sends `register` with the file metadata after joining; the relay uses it for `list_files`
+  and per-file routing.
 - Window: `resize` `{width,height}` (robust: missing dim keeps previous, clamps ≥1), `notify`.
 
 **plugin → UI** (`window.onmessage`): `status` (button flash), `selection-info`
 (`{count,hasSection,hasFrames,allDark,hasAny,textCount}` → drives enable rules),
-`order`, `theme`, `custom`, `removed`, `wf`, `pos`, `start-api-call`.
+`order`, `theme`, `custom`, `removed`, `wf`, `pos`, `start-api-call`, `mcp-settings`,
+`command-result`, `command-error`, `command_progress`.
+
+**MCP transport:** `ui.html` owns the outgoing `ws://localhost:3055` socket and a persistent random
+channel. It joins `tools/mcp-socket.mjs`, forwards commands to the sandbox, and sends results back.
+The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See `docs/MCP.md`.
 
 ---
 
@@ -114,7 +128,9 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 
 ### Panels (replace `#bar`; each "back" returns to **Settings**)
 - **Settings** (`openSettings`): position picker (5 zones) + `Functions` · `Theme` · `Reorder` ·
-  `FAQ` · `Reset` + Back(✕). Width hugs content.
+  `Token` · `MCP` · `FAQ` · `Reset` + Back(✕). Width hugs content.
+- **MCP** (`openMcpPanel`): relay status, fixed port 3055, persistent random channel,
+  Connect/Disconnect, Copy channel/config. Auto-connects when enabled; retries every 5 s.
 - **Functions** (`openCreate`, title "Functions"): top = **"Add back removed"** chips (re-add hidden
   built-ins) ; **"Code (JSON)"** button → reveals **Name + Script(JSON)** fields. Select a chip OR
   fill Code, then **"Add function"** (footer). Code buttons get `icon:'code'`, `fn:'__script'`.
@@ -131,14 +147,14 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 
 ### Window sizing
 - `fitSize()` measures `#bar` and posts `resize {width, height}` (skips if bar hidden).
-- Panels post their own size (FAQ 560×420 fixed; Settings/Reset/Functions hug content).
+- Panels post their own size (FAQ 560×420; MCP 480×355; Settings/Reset/Functions hug content).
 - code.ts `resize` handler keeps the previous dimension when one is omitted (never `undefined`).
 
 ### Persistence keys (clientStorage)
 `uiPos`, `lightTheme`, `toolOrder`, `customTools`, `removedTools`, `wfTheme`, `artTaskKey`,
-`masterTarget` (the Pick target: `{id, key, name}`).
-**Reset** (`reset-all`) deletes the first six + `masterTarget` and posts defaults back to the UI
-(`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true).
+`masterTarget` (the Pick target: `{id, key, name}`), `mcpSettings` (`{enabled,channel}`).
+**Reset** (`reset-all`) deletes the first six + `masterTarget` + `mcpSettings` and posts defaults back
+to the UI (`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true; MCP → disabled and disconnected).
 
 ### Clawd pet (the crab) 🦀
 - First toolbar block; not draggable; deletable via ✕ (→ appears in Functions add-list as "Clawd").

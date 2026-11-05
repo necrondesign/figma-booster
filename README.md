@@ -133,13 +133,29 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 
 - **Collapsible toolbar** with dynamic width.
 - **Settings:** Position (5 zones) · Theme (light / dark) · Reorder · Functions ·
-  FAQ · Reset.
+  Token · MCP · FAQ · Reset.
 - **Functions panel:** re‑add hidden tools or create Code (JSON) buttons; it
   stays open after adding so you can add several in a row.
 - **Reorder mode:** drag to reorder; a ✕ badge on each button removes it (removed
   built‑ins move to the Functions add‑list).
 - All preferences (position, theme, order, custom buttons, hidden list) persist
   in `clientStorage`.
+
+## Kimi / Cursor MCP
+
+**Settings → MCP** connects Figma Booster to Kimi, Cursor, or another MCP client
+through the Cursor Talk to Figma protocol. The panel shows the connection state,
+port **3055**, and the channel to join. The integration includes 40 tools for
+reading and editing the open file.
+
+```bash
+npm install
+npm run mcp:socket
+```
+
+Then copy the MCP config from the panel, restart the MCP client, click **Connect**,
+and ask the agent to join the displayed channel. Node.js is enough — Bun is not
+required. See [`docs/MCP.md`](docs/MCP.md) for setup, testing, and troubleshooting.
 
 ## Installation
 
@@ -153,11 +169,12 @@ The build is committed, so the plugin runs immediately.
 
 ```bash
 npm install
-npm run build    # tsc → dist/src/code.js
+npm run build    # typecheck + esbuild → dist/src/code.js
 npm run watch    # rebuild on changes
 ```
 
-`src/code.ts` is the plugin sandbox (compiled); `ui.html` is the UI iframe (not
+`src/code.ts` is the plugin sandbox; `src/mcp-commands.ts` contains the MCP
+command handlers and is bundled by esbuild. `ui.html` is the UI iframe (not
 compiled). See [`docs/CLAUDE.md`](docs/CLAUDE.md) for architecture details and
 [`docs/AUDIT.md`](docs/AUDIT.md) for the audit.
 

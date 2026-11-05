@@ -202,6 +202,30 @@
   .faq-desc-title { font-size:14px; font-weight:600; color:var(--txt); margin-bottom:10px; }
   .faq-desc-text { font-size:12px; line-height:1.7; color:var(--label); }
 
+  /* ── MCP panel ── */
+  body.mcp #bar { display:none; }
+  body.mcp #faq { display:flex; }
+  .mcp-body { flex:1; min-height:0; overflow-y:auto; padding:18px; }
+  .mcp-status { display:flex; align-items:center; gap:9px; padding:12px; border-radius:7px; background:var(--btn); font-size:12px; font-weight:500; }
+  .mcp-dot { width:8px; height:8px; border-radius:50%; background:#8a8a8a; flex-shrink:0; }
+  .mcp-dot.online { background:#24a148; box-shadow:0 0 0 3px rgba(36,161,72,.14); }
+  .mcp-dot.connecting { background:#e5a000; }
+  .mcp-dot.error { background:#e03e1a; }
+  .mcp-meta { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+  .mcp-meta > div { min-width:0; padding:10px 12px; border:1px solid rgba(128,128,128,.22); border-radius:7px; }
+  .mcp-label { display:block; margin-bottom:5px; color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.05em; }
+  .mcp-value { display:block; overflow:hidden; text-overflow:ellipsis; color:var(--txt); font:12px ui-monospace, SFMono-Regular, Menlo, monospace; white-space:nowrap; }
+  .mcp-actions { display:flex; gap:8px; }
+  .mcp-btn { height:34px; padding:0 14px; border:none; border-radius:6px; background:var(--btn); color:var(--txt); cursor:pointer; font:11px Inter, system-ui, sans-serif; }
+  .mcp-btn:hover { background:var(--btn-hover); }
+  .mcp-btn.primary { background:#0c8ce9; color:#fff; }
+  .mcp-btn.primary:hover { background:#0b7fd1; }
+  .mcp-help { margin-top:18px; color:var(--label); font-size:11px; line-height:1.65; }
+  .mcp-help strong { color:var(--txt); font-weight:600; }
+  .mcp-help ol { margin:8px 0 0 18px; }
+  .mcp-help li { margin-bottom:7px; }
+  .mcp-code { display:inline-block; padding:1px 5px; border-radius:4px; background:var(--btn); color:var(--txt); font:10px ui-monospace, SFMono-Regular, Menlo, monospace; user-select:all; }
+
   /* ── Open-position picker ── */
   .tool-btn.pos-btn { padding:0; cursor:default; }
   .tool-btn.pos-btn:hover { background:var(--btn); }
@@ -2968,6 +2992,7 @@ is-buffer/index.js:
       { icon: lightTheme ? IC.moon : IC.sun, label: 'Theme', onclick: () => { toggleTheme(); openSettings(); } },
       { icon: IC.sliders, label: 'Reorder', onclick: () => { toggleEdit(null); closeSettings(); } },
       { icon: IC.key, label: 'Token', onclick: () => { openTokenDialog(); } },
+      { icon: IC.code, label: 'MCP', onclick: () => { openMcpPanel(); } },
       { icon: IC.help, label: 'FAQ', onclick: () => { openFaq(); } },
       { icon: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>', label: 'Reset', onclick: () => { openResetDialog(); } },
     ];
@@ -3128,6 +3153,157 @@ is-buffer/index.js:
   function closeFaq() {
     document.body.classList.remove('faq');
     openSettings(); // back → settings menu (FAQ is opened from there)
+  }
+
+  // ── MCP: Cursor Talk to Figma-compatible local WebSocket bridge ──
+  const MCP_PORT = 3055;
+  let mcpSocket = null, mcpEnabled = false, mcpConnected = false;
+  let mcpChannel = '', mcpRetry = null, mcpState = 'off', mcpStatus = 'Not connected';
+  let mcpFileKey = '', mcpFileName = '';
+  const mcpCommands = new Map();
+
+  function mcpSave() { post('save-mcp-settings', { enabled: mcpEnabled, channel: mcpChannel }); }
+  function mcpRegister() {
+    if (!mcpSocket || mcpSocket.readyState !== WebSocket.OPEN) return;
+    mcpSocket.send(JSON.stringify({ type: 'register', channel: mcpChannel, fileKey: mcpFileKey, fileName: mcpFileName }));
+  }
+  function mcpEnsureChannel() {
+    if (mcpChannel) return;
+    const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+    for (let i = 0; i < 10; i++) mcpChannel += chars.charAt(Math.floor(Math.random() * chars.length));
+    mcpSave();
+  }
+  function mcpSetState(state, text) {
+    mcpState = state;
+    mcpStatus = text;
+    const dot = document.getElementById('mcp-dot');
+    const status = document.getElementById('mcp-status-text');
+    const button = document.getElementById('mcp-connect');
+    if (dot) dot.className = 'mcp-dot ' + (state === 'online' ? 'online' : state === 'connecting' ? 'connecting' : state === 'error' ? 'error' : '');
+    if (status) status.textContent = text;
+    if (button) {
+      button.textContent = mcpConnected || mcpSocket ? 'Disconnect' : 'Connect';
+      button.className = 'mcp-btn' + (mcpConnected || mcpSocket ? '' : ' primary');
+    }
+  }
+  function mcpUpdatePanel() {
+    const port = document.getElementById('mcp-port');
+    const channel = document.getElementById('mcp-channel');
+    if (port) port.textContent = String(MCP_PORT);
+    if (channel) channel.textContent = mcpChannel || '—';
+    mcpSetState(mcpState, mcpStatus);
+  }
+  function mcpConfigText() {
+    return JSON.stringify({ mcpServers: { 'figma-booster': {
+      command: 'npx', args: ['-y', 'cursor-talk-to-figma-mcp@0.3.5'],
+    } } }, null, 2);
+  }
+  function mcpCopy(text, button) {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); } catch (_e) {}
+    area.remove();
+    const old = button.textContent;
+    button.textContent = 'Copied';
+    setTimeout(() => { button.textContent = old; }, 1400);
+  }
+  function openMcpPanel() {
+    document.body.classList.remove('settings');
+    document.body.classList.add('mcp');
+    const panel = document.getElementById('faq');
+    panel.innerHTML =
+      `<div class="faq-head"><button class="faq-back" id="mcp-back"><span class="btn-icon">${IC.chevronL}</span></button><span class="faq-title">MCP</span></div>` +
+      '<div class="mcp-body">' +
+        '<div class="mcp-status"><span class="mcp-dot" id="mcp-dot"></span><span id="mcp-status-text"></span></div>' +
+        '<div class="mcp-meta"><div><span class="mcp-label">Port</span><span class="mcp-value" id="mcp-port"></span></div>' +
+        '<div><span class="mcp-label">Channel</span><span class="mcp-value" id="mcp-channel"></span></div></div>' +
+        '<div class="mcp-actions"><button class="mcp-btn primary" id="mcp-connect">Connect</button>' +
+        '<button class="mcp-btn" id="mcp-copy-channel">Copy channel</button>' +
+        '<button class="mcp-btn" id="mcp-copy-config">Copy MCP config</button></div>' +
+        '<div class="mcp-help"><strong>Kimi / Cursor setup</strong><ol>' +
+        '<li>Start the local bridge in the project folder: <span class="mcp-code">npm run mcp:socket</span></li>' +
+        '<li>Add the copied MCP config, then restart the MCP client.</li>' +
+        '<li>Ask the agent: <span class="mcp-code">Join Figma channel &lt;channel&gt;</span></li>' +
+        '</ol></div>' +
+      '</div>';
+    panel.querySelector('#mcp-back').onclick = () => { document.body.classList.remove('mcp'); openSettings(); };
+    panel.querySelector('#mcp-connect').onclick = () => {
+      if (mcpSocket) { disconnectMcp(); return; }
+      mcpEnabled = true;
+      mcpEnsureChannel();
+      mcpSave();
+      connectMcp();
+    };
+    panel.querySelector('#mcp-copy-channel').onclick = (e) => { mcpEnsureChannel(); mcpUpdatePanel(); mcpCopy(mcpChannel, e.currentTarget); };
+    panel.querySelector('#mcp-copy-config').onclick = (e) => mcpCopy(mcpConfigText(), e.currentTarget);
+    mcpUpdatePanel();
+    post('resize', { width: 480, height: 355 });
+  }
+  function connectMcp() {
+    if (mcpSocket || !mcpEnabled) return;
+    mcpEnsureChannel();
+    if (mcpRetry) { clearTimeout(mcpRetry); mcpRetry = null; }
+    mcpSetState('connecting', 'Connecting to port ' + MCP_PORT + '…');
+    let socket;
+    try { socket = new WebSocket('ws://localhost:' + MCP_PORT); }
+    catch (_e) { mcpSetState('error', 'Cannot open the WebSocket'); return; }
+    mcpSocket = socket;
+    socket.onopen = () => {
+      socket.send(JSON.stringify({ id: 'booster-' + Date.now(), type: 'join', channel: mcpChannel, fileKey: mcpFileKey, fileName: mcpFileName }));
+      post('get-mcp-context');
+      mcpRegister();
+    };
+    socket.onmessage = (event) => {
+      let data;
+      try { data = JSON.parse(event.data); } catch (_e) { return; }
+      if (data.type === 'system') {
+        if (data.message && data.message.result) {
+          mcpConnected = true;
+          mcpSetState('online', 'Connected — MCP bridge is ready');
+          mcpRegister();
+        } else if (mcpConnected && data.message === 'A new user has joined the channel') {
+          mcpSetState('online', 'Connected — Kimi / Cursor is online');
+        } else if (mcpConnected && data.message === 'A user has left the channel') {
+          mcpSetState('online', 'Connected — waiting for Kimi / Cursor');
+        }
+      }
+      if (data.type === 'error') mcpSetState('error', String(data.message || 'MCP bridge error'));
+      const payload = data.message;
+      if (payload && payload.command) {
+        mcpCommands.set(payload.id, payload.command);
+        mcpSetState('online', 'Running ' + payload.command + '…');
+        post('execute-command', { id: payload.id, command: payload.command, params: payload.params, targetFileKey: payload.targetFileKey });
+      }
+    };
+    socket.onerror = () => mcpSetState('error', 'No bridge — run npm run mcp:socket');
+    socket.onclose = () => {
+      if (mcpSocket === socket) mcpSocket = null;
+      mcpConnected = false;
+      if (mcpEnabled) {
+        mcpSetState('error', 'Disconnected — retrying in 5 s');
+        mcpRetry = setTimeout(connectMcp, 5000);
+      } else mcpSetState('off', 'Not connected');
+    };
+  }
+  function disconnectMcp() {
+    mcpEnabled = false;
+    if (mcpRetry) { clearTimeout(mcpRetry); mcpRetry = null; }
+    const socket = mcpSocket;
+    mcpSocket = null;
+    mcpConnected = false;
+    if (socket) socket.close();
+    mcpSetState('off', 'Not connected');
+    mcpSave();
+  }
+  function mcpSendResponse(id, result, error) {
+    if (!mcpSocket || mcpSocket.readyState !== WebSocket.OPEN) return;
+    mcpSocket.send(JSON.stringify({ id, type: 'message', channel: mcpChannel, message: error ? { id, error, result: {} } : { id, result } }));
+    const command = mcpCommands.get(id) || 'command';
+    mcpCommands.delete(id);
+    mcpSetState(error ? 'error' : 'online', error ? 'Connected — ' + command + ' failed' : 'Connected — ' + command + ' completed');
   }
 
   // ── Create custom button ──
@@ -3685,6 +3861,26 @@ is-buffer/index.js:
     if (msg.type === 'figma-token') {
       hasFigmaToken = !!msg.has;
     }
+    if (msg.type === 'mcp-settings') {
+      mcpEnabled = !!msg.enabled;
+      mcpChannel = msg.channel || '';
+      mcpUpdatePanel();
+      if (mcpEnabled) connectMcp();
+      else if (mcpSocket) disconnectMcp();
+    }
+    if (msg.type === 'mcp-context') {
+      mcpFileKey = msg.fileKey || '';
+      mcpFileName = msg.fileName || '';
+      mcpRegister();
+    }
+    if (msg.type === 'command-result') mcpSendResponse(msg.id, msg.result, null);
+    if (msg.type === 'command-error') mcpSendResponse(msg.id, null, msg.error || 'Command failed');
+    if (msg.type === 'command_progress' && mcpSocket && mcpSocket.readyState === WebSocket.OPEN) {
+      mcpSocket.send(JSON.stringify({
+        id: msg.commandId, type: 'progress_update', channel: mcpChannel,
+        message: { id: msg.commandId, type: 'progress_update', data: msg },
+      }));
+    }
     if (msg.type === 'start-api-call') {
       translateViaGoogle(msg.payload, msg.target);
     }
@@ -3765,6 +3961,7 @@ is-buffer/index.js:
   post('get-removed');
   post('get-wf');
   post('get-figma-token');
+  post('get-mcp-settings');
 </script>
 </body>
 </html>

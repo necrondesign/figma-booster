@@ -1,5 +1,7 @@
 // Figma Booster — Figma Plugin
 
+import { executeMcpCommand } from "./mcp-commands";
+
 const H_GAP = 80;
 const V_GAP = 160;
 const SECTION_PADDING = 100;
@@ -3890,6 +3892,43 @@ async function stylesFix(): Promise<void> {
 
 figma.ui.onmessage = async (msg: { type: string }) => {
   switch (msg.type) {
+    case "get-mcp-settings": {
+      const saved = (await figma.clientStorage.getAsync("mcpSettings")) || {};
+      figma.ui.postMessage({
+        type: "mcp-settings",
+        enabled: !!saved.enabled,
+        channel: saved.channel || "",
+        port: 3055,
+      });
+      break;
+    }
+    case "save-mcp-settings": {
+      const m = msg as any;
+      await figma.clientStorage.setAsync("mcpSettings", {
+        enabled: !!m.enabled,
+        channel: String(m.channel || ""),
+      });
+      break;
+    }
+    case "get-mcp-context": {
+      figma.ui.postMessage({ type: "mcp-context", fileKey: figma.fileKey || null, fileName: figma.root.name });
+      break;
+    }
+    case "execute-command": {
+      const m = msg as any;
+      if (m.targetFileKey && m.targetFileKey !== figma.fileKey) return;
+      try {
+        const result = await executeMcpCommand(m.command, m.params);
+        figma.ui.postMessage({ type: "command-result", id: m.id, result });
+      } catch (error) {
+        figma.ui.postMessage({
+          type: "command-error",
+          id: m.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      break;
+    }
     case "run-audit":
       await runAudit();
       break;
@@ -4121,6 +4160,7 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       await figma.clientStorage.deleteAsync("removedTools");
       await figma.clientStorage.deleteAsync("wfTheme");
       await figma.clientStorage.deleteAsync("masterTarget");
+      await figma.clientStorage.deleteAsync("mcpSettings");
       uiPos = "center";
       figma.ui.postMessage({ type: "pos", pos: uiPos });
       figma.ui.postMessage({ type: "theme", light: false });
@@ -4128,6 +4168,7 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       figma.ui.postMessage({ type: "custom", custom: null });
       figma.ui.postMessage({ type: "removed", removed: null });
       figma.ui.postMessage({ type: "wf", on: true });
+      figma.ui.postMessage({ type: "mcp-settings", enabled: false, channel: "", port: 3055 });
       repositionUI(uiPos);
       figma.notify("Settings reset to default");
       break;

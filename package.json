@@ -4,9 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "build": "tsc",
-    "watch": "tsc --watch",
-    "build:dict": "node tools/build-dict.mjs"
+    "build": "tsc --noEmit && esbuild src/code.ts --bundle --outfile=dist/src/code.js --format=iife --platform=browser --target=es2017 --legal-comments=inline",
+    "watch": "esbuild src/code.ts --bundle --outfile=dist/src/code.js --format=iife --platform=browser --target=es2017 --legal-comments=inline --watch",
+    "build:dict": "node tools/build-dict.mjs",
+    "mcp:socket": "node tools/mcp-socket.mjs",
+    "mcp:server": "cursor-talk-to-figma-mcp"
   },
   "keywords": [],
   "author": "",
@@ -14,10 +16,16 @@
   "type": "commonjs",
   "devDependencies": {
     "@figma/plugin-typings": "^1.124.0",
-    "typescript": "^6.0.2",
+    "cursor-talk-to-figma-mcp": "^0.3.5",
     "dictionary-en": "^4.0.0",
     "dictionary-ru": "^3.0.0",
-    "esbuild": "^0.24.0",
-    "nspell": "^2.1.5"
+    "esbuild": "^0.28.2",
+    "nspell": "^2.1.5",
+    "typescript": "^6.0.2",
+    "ws": "^8.22.1"
+  },
+  "overrides": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
   }
 }
