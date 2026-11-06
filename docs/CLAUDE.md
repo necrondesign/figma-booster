@@ -56,7 +56,9 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 **UI → plugin** (handled in `figma.ui.onmessage` switch in code.ts):
 - Tools: `wrap-selection` / `wrap-selection-light`, `fix-selection` / `fix-selection-light`,
   `align-sections`, `frame-540`, `expand-section` / `expand-section-left`, `find-similar`,
-  `replace-instance`, `frame-border`, `create-art-block`, `toggle-dev-status`, `move-to-zero`.
+  `replace-instance`, `sync-background`, `frame-border`, `create-art-block`, `toggle-dev-status`,
+  `move-to-zero`. `sync-background` exports the render root with the selection hidden, asks UI to
+  sample the exact centre pixels, then replaces the first fully opaque solid base fill.
 - Layout helpers: `grid-layout`, `make-component`, `custom-absolute`, `slice-267`.
 - Master-style component tools: `create-component-from-objects`, `pick-target`, `attach-to-target`,
   `bulk-swap-to-target` (see §5).
@@ -75,8 +77,9 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 
 **plugin → UI** (`window.onmessage`): `status` (button flash), `selection-info`
 (`{count,hasSection,hasFrames,allDark,hasAny,textCount}` → drives enable rules),
-`order`, `theme`, `custom`, `removed`, `wf`, `pos`, `start-api-call`, `mcp-settings`,
-`command-result`, `command-error`, `command_progress`.
+`order`, `theme`, `custom`, `removed`, `wf`, `pos`, `start-api-call`, `start-bg-sample`
+(PNG + absolute centre points → UI canvas), `mcp-settings`, `command-result`, `command-error`,
+`command_progress`. UI → plugin: `bg-sample-result` `{pixels}` / `bg-sample-error`.
 
 **MCP transport:** `ui.html` owns the outgoing `ws://localhost:3055` socket and a persistent random
 channel. It joins `tools/mcp-socket.mjs`, forwards commands to the sandbox, and sends results back.
@@ -206,6 +209,14 @@ to the UI (`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true; MCP → disable
     are recorded): text `characters` (loads fonts first), `fills`/`strokes` (JSON round-trip keeps
     `boundVariables`), `visible`, and nested-instance `swapComponent`. Depth-capped at 60.
     Non-dynamic-page plugin → uses sync `.mainComponent`.
+- **BG Sync** (`sync-background`) — replaces the first fully opaque SOLID fill with the rendered colour
+  exactly under the centre. A directly selected button/block is used as-is; a selected frame/container is
+  searched for **every** layered descendant button/block (at least two fills). Targets are hidden and
+  processed through temporary transparent probe frames exported with `contentsOnly:false`, so Figma
+  renders every overlapping layer in each region — images, gradients, alpha and their composite.
+  Nearby targets are grouped into ≤512×512 probes and processed as a queue. `ui.html` reads centre
+  pixels through canvas, then the plugin restores visibility and writes the new base colours.
+  Overlay fills, gradients, strokes and children are untouched.
 - Translator: `run-translation` collects TEXT nodes → UI fetches Google Translate → `apply-data`
   loads fonts and writes translations.
 - `sendStatus(text,status)` — notify + flash the clicked toolbar button.

@@ -18,7 +18,7 @@ protocol, toolbar/pet logic, code.ts features, the JSON-recipe system, and Figma
   not raw JS. See `runScript`/`applyScriptOp` in code.ts.
 - **Persistence:** `clientStorage` keys `uiPos, lightTheme, toolOrder, customTools, removedTools,
   wfTheme, artTaskKey, masterTarget, mcpSettings`. `reset-all` restores the default toolbar row —
-  **Clawd · Wrap · Align · ←/→ · Find · Replace · Art · Comp · Translate** — and hides the rest
+  **Clawd · Wrap · Align · ←/→ · Find · Replace · BG · Art · Comp · Translate** — and hides the rest
   (540px/Dev/Zero/Custom/Grid) in the Functions add-list. **Art** and **Comp** are *smart buttons*
   (`cmd:'__art'` / `'__comp'`) that open flyouts — Art▸ = Art-sizing / 1px / 2.67x (`ART_ACTIONS`);
   Comp▸ = Create / Comp+ / Pick / Attach / Swap all (`COMP_ACTIONS`). Both render via

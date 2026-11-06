@@ -6657,8 +6657,225 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         if (skipped) line += ` \xB7 ${skipped} skipped`;
         sendStatus(line, "success");
       }
+      var pendingBgSync = null;
+      var bgSyncQueue = [];
+      var bgSyncChanged = [];
+      var bgSyncFailed = 0;
+      function opaqueBaseFillIndex(node) {
+        if (node.type === "TEXT" || !("fills" in node)) return -1;
+        const fills = node.fills;
+        if (fills === figma.mixed) return -1;
+        return fills.findIndex((paint) => {
+          var _a;
+          return paint.type === "SOLID" && paint.visible !== false && ((_a = paint.opacity) != null ? _a : 1) === 1;
+        });
+      }
+      function bgTargetFor(node, requireLayered) {
+        const fillIndex = opaqueBaseFillIndex(node);
+        if (fillIndex < 0) return null;
+        const fills = node.fills;
+        if (fills === figma.mixed) return null;
+        if (requireLayered && fills.length < 2) return null;
+        const box = node.absoluteBoundingBox;
+        if (!box) return null;
+        return {
+          node,
+          id: node.id,
+          center: { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+          fillIndex
+        };
+      }
+      function collectBgTargets(selection) {
+        const targets = [];
+        for (const node of selection) {
+          const ownTarget = bgTargetFor(node, false);
+          if (ownTarget) {
+            targets.push(ownTarget);
+            continue;
+          }
+          const nested = [];
+          const walk = (current, depth) => {
+            if (depth > 6 || !("children" in current)) return;
+            for (const child of current.children) {
+              if (child.type === "TEXT" || child.visible === false) continue;
+              const nestedTarget = bgTargetFor(child, true);
+              if (nestedTarget) nested.push(nestedTarget);
+              walk(child, depth + 1);
+            }
+          };
+          walk(node, 0);
+          targets.push(...nested);
+        }
+        return [...new Map(targets.map((target) => [target.id, target])).values()];
+      }
+      function bgTargetChunks(targets) {
+        const sorted = [...targets].sort((a, b) => a.center.y - b.center.y || a.center.x - b.center.x);
+        const chunks = [];
+        const bounds = /* @__PURE__ */ new Map();
+        for (const target of sorted) {
+          let placed = false;
+          for (const chunk of chunks) {
+            const box = bounds.get(chunk);
+            const next = {
+              minX: Math.min(box.minX, target.center.x),
+              minY: Math.min(box.minY, target.center.y),
+              maxX: Math.max(box.maxX, target.center.x),
+              maxY: Math.max(box.maxY, target.center.y)
+            };
+            if (chunk.length < 50 && next.maxX - next.minX <= 512 && next.maxY - next.minY <= 512) {
+              chunk.push(target);
+              bounds.set(chunk, next);
+              placed = true;
+              break;
+            }
+          }
+          if (!placed) {
+            const chunk = [target];
+            chunks.push(chunk);
+            bounds.set(chunk, { minX: target.center.x, minY: target.center.y, maxX: target.center.x, maxY: target.center.y });
+          }
+        }
+        return chunks;
+      }
+      async function processNextBgJob() {
+        if (pendingBgSync) return;
+        const job = bgSyncQueue.shift();
+        if (!job) return;
+        const targets = job.targets;
+        const minX = Math.floor(Math.min(...targets.map((target) => target.center.x)) - 8);
+        const minY = Math.floor(Math.min(...targets.map((target) => target.center.y)) - 8);
+        const maxX = Math.ceil(Math.max(...targets.map((target) => target.center.x)) + 8);
+        const maxY = Math.ceil(Math.max(...targets.map((target) => target.center.y)) + 8);
+        const probe = figma.createFrame();
+        probe.name = "[booster] bg sample";
+        probe.x = minX;
+        probe.y = minY;
+        probe.resize(Math.max(1, maxX - minX), Math.max(1, maxY - minY));
+        probe.fills = [];
+        probe.strokes = [];
+        probe.clipsContent = false;
+        figma.currentPage.appendChild(probe);
+        const hidden = [...new Map(targets.map((target) => [target.node.id, target.node])).values()].filter((node) => node.visible !== false);
+        const requestId = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+        pendingBgSync = { requestId, targets, hidden };
+        try {
+          hidden.forEach((node) => {
+            node.visible = false;
+          });
+          const bytes = await probe.exportAsync({ format: "PNG", contentsOnly: false, useAbsoluteBounds: true });
+          figma.ui.postMessage({
+            type: "start-bg-sample",
+            requestId,
+            imageBase64: figma.base64Encode(bytes),
+            originX: minX,
+            originY: minY,
+            scale: 1,
+            points: targets.map((target) => ({ id: target.id, x: target.center.x, y: target.center.y }))
+          });
+        } catch (error) {
+          pendingBgSync = null;
+          bgSyncQueue = [];
+          hidden.forEach((node) => {
+            node.visible = true;
+          });
+          sendStatus("BG \u2014 " + (error instanceof Error ? error.message : String(error)), "error", false, true);
+        } finally {
+          try {
+            probe.remove();
+          } catch (_e) {
+          }
+        }
+      }
+      async function startSyncBackground() {
+        if (pendingBgSync || bgSyncQueue.length) {
+          sendStatus("BG \u2014 wait for the current sampling to finish", "error");
+          return;
+        }
+        const selection = figma.currentPage.selection;
+        if (!selection.length) {
+          sendStatus("BG \u2014 select a button, block, or a container with layered blocks", "error");
+          return;
+        }
+        const targets = collectBgTargets(selection);
+        if (!targets.length) {
+          sendStatus("BG \u2014 no layered button/block with a fully opaque solid base fill", "error", false, true);
+          return;
+        }
+        bgSyncQueue = bgTargetChunks(targets).map((chunk) => ({ targets: chunk }));
+        bgSyncChanged = [];
+        bgSyncFailed = 0;
+        sendStatus("BG \u2014 sampling " + targets.length + " block(s)\u2026", "", true);
+        await processNextBgJob();
+      }
+      function finishSyncBackground(error, pixels) {
+        const pending = pendingBgSync;
+        pendingBgSync = null;
+        if (!pending) return;
+        pending.hidden.forEach((node) => {
+          try {
+            node.visible = true;
+          } catch (_e) {
+          }
+        });
+        if (error) {
+          bgSyncQueue = [];
+          bgSyncChanged = [];
+          bgSyncFailed = 0;
+          sendStatus("BG \u2014 " + error, "error", false, true);
+          return;
+        }
+        const byId = new Map((pixels || []).map((pixel) => [pixel.id, pixel]));
+        for (const target of pending.targets) {
+          const pixel = byId.get(target.id);
+          if (!pixel || pixel.a === 0) {
+            bgSyncFailed++;
+            continue;
+          }
+          const fills = target.node.fills;
+          if (fills === figma.mixed) {
+            bgSyncFailed++;
+            continue;
+          }
+          const nextFills = fills.slice();
+          const previousPaint = nextFills[target.fillIndex];
+          const previous = previousPaint.color ? rgbToHex(previousPaint.color) : "unknown";
+          const base = {
+            type: "SOLID",
+            color: { r: pixel.r / 255, g: pixel.g / 255, b: pixel.b / 255 },
+            opacity: previousPaint.opacity,
+            visible: previousPaint.visible,
+            blendMode: previousPaint.blendMode
+          };
+          nextFills[target.fillIndex] = base;
+          target.node.fills = nextFills;
+          bgSyncChanged.push(target.node.name + ": " + previous + " \u2192 " + rgbToHex(base.color));
+        }
+        if (bgSyncQueue.length) {
+          void processNextBgJob();
+          return;
+        }
+        const changed = bgSyncChanged;
+        const failed = bgSyncFailed;
+        bgSyncChanged = [];
+        bgSyncFailed = 0;
+        if (!changed.length) {
+          sendStatus("BG \u2014 no opaque background found under the selected objects", "error", false, true);
+          return;
+        }
+        const summary = changed.length === 1 ? changed[0] : changed.length + " base colours updated";
+        sendStatus("BG \u2014 " + summary + (failed ? " \xB7 " + failed + " skipped" : ""), failed ? "" : "success");
+      }
       figma.ui.onmessage = async (msg) => {
         switch (msg.type) {
+          case "sync-background":
+            await startSyncBackground();
+            break;
+          case "bg-sample-result":
+            finishSyncBackground(void 0, msg.pixels);
+            break;
+          case "bg-sample-error":
+            finishSyncBackground(msg.error || "pixel sampling failed");
+            break;
           case "get-mcp-settings": {
             const saved = await figma.clientStorage.getAsync("mcpSettings") || {};
             figma.ui.postMessage({
