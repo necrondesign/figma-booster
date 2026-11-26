@@ -134,8 +134,9 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
 
 ### Panels (replace `#bar`; each "back" returns to **Settings**)
 - **Row patterns (keep them):** every button is a `tool-btn` 64×50 (icon top-left, label bottom-left);
-  back / close is `backButton(kind, onclick, title)` → `.tool-btn.back-btn` 34×50, icon centred, no
-  label — `'close'` (✕) returns to the toolbar, `'back'` (←) goes one level up (Settings, languages);
+  back / close is `backButton(kind, onclick, title)` → `.back-btn`, a copy of the expand/collapse
+  `.arrow-btn` (22×50, transparent, muted, 16 px stroke icon) — `'close'` (✕) returns to the
+  toolbar, `'back'` (‹) goes one level up (Settings, languages);
   a text field in a row is `.bar-input` (50 px high, `--btn` fill, 6 px radius, blue focus border).
   Answer buttons (Yes/No, Allow/Decline, Save/Clear) keep their labels. Panels with a header (FAQ,
   Functions, Log) use the 24×24 `.faq-back`.

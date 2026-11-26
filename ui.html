@@ -127,9 +127,15 @@
 
   /* Language mode: bar fills the window, close button absorbs free space */
   .tool-btn.grow { align-items:center; justify-content:center; padding:0; } /* same 64×50 as normal buttons, centered icon */
-  /* Back / close in any row that replaces the toolbar: one size everywhere — narrow 34×50,
-     icon centred, no label. ✕ leaves to the toolbar, ← goes one level up (to Settings…). */
-  .tool-btn.back-btn { width:34px; align-items:center; justify-content:center; padding:0; }
+  /* Back / close in any row that replaces the toolbar: exactly the expand / collapse arrow
+     (22×50, transparent, muted, same 16 px stroke icon). ✕ leaves to the toolbar, ‹ goes one
+     level up (to Settings…). */
+  .back-btn {
+    width:22px; height:50px; border:none; border-radius:6px; background:transparent;
+    color:var(--muted); cursor:pointer; display:flex; align-items:center;
+    justify-content:center; flex-shrink:0; transition:background .12s;
+  }
+  .back-btn:hover { background:var(--btn); color:var(--txt); }   /* = .arrow-btn, other icon */
   /* Text field in a toolbar row: same height, radius and fill as the buttons next to it */
   .bar-input { width:300px; height:50px; flex-shrink:0; border:1px solid transparent; border-radius:6px;
     background:var(--btn); color:var(--txt); padding:0 12px; font:12px Inter, system-ui, sans-serif; outline:none; }
@@ -3242,11 +3248,10 @@ is-buffer/index.js:
   // The one back / close button for rows that replace the toolbar (see .back-btn).
   function backButton(kind, onclick, title) {
     const b = document.createElement('button');
-    b.className = 'tool-btn back-btn';
+    b.className = 'back-btn';
     b.title = title || (kind === 'close' ? 'Close' : 'Back');
-    b.innerHTML = kind === 'close'
-      ? '<span class="btn-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>'
-      : `<span class="btn-icon">${IC.chevronL}</span>`;
+    const d = kind === 'close' ? 'M4.5 4.5l7 7M11.5 4.5l-7 7' : 'M10 4L6 8l4 4';
+    b.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="${d}" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     b.onclick = onclick;
     return b;
   }
