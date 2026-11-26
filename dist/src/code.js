@@ -4510,6 +4510,76 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         sendStatus(`Swapped ${count} instance(s) \u2192 ${target.name}`, count > 0 ? "success" : "error");
       }
+      var FILL_DATA = {
+        ruFirst: ["\u0410\u043D\u043D\u0430", "\u0418\u0432\u0430\u043D", "\u041C\u0430\u0440\u0438\u044F", "\u0410\u043B\u0435\u043A\u0441\u0435\u0439", "\u041E\u043B\u044C\u0433\u0430", "\u0414\u043C\u0438\u0442\u0440\u0438\u0439", "\u0415\u043A\u0430\u0442\u0435\u0440\u0438\u043D\u0430", "\u0421\u0435\u0440\u0433\u0435\u0439", "\u041D\u0430\u0442\u0430\u043B\u044C\u044F", "\u041F\u0430\u0432\u0435\u043B", "\u042E\u043B\u0438\u044F", "\u0410\u0440\u0442\u0451\u043C"],
+        // Surnames by gender, in the same order as ruFirst (even index = female).
+        ruLastF: ["\u0418\u0432\u0430\u043D\u043E\u0432\u0430", "\u041A\u0443\u0437\u043D\u0435\u0446\u043E\u0432\u0430", "\u0421\u043E\u043A\u043E\u043B\u043E\u0432\u0430", "\u041D\u043E\u0432\u0438\u043A\u043E\u0432\u0430", "\u0412\u043E\u043B\u043A\u043E\u0432\u0430", "\u041C\u043E\u0440\u043E\u0437\u043E\u0432\u0430"],
+        ruLastM: ["\u0421\u043C\u0438\u0440\u043D\u043E\u0432", "\u041F\u043E\u043F\u043E\u0432", "\u041B\u0435\u0431\u0435\u0434\u0435\u0432", "\u041C\u043E\u0440\u043E\u0437\u043E\u0432", "\u0424\u0451\u0434\u043E\u0440\u043E\u0432", "\u041A\u043E\u0437\u043B\u043E\u0432"],
+        enFirst: ["Emma", "Liam", "Olivia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Sofia", "Leo", "Chloe", "Jack"],
+        enLast: ["Smith", "Johnson", "Brown", "Taylor", "Wilson", "Clark", "Lewis", "Walker", "Hall", "Young"],
+        ruMonths: ["\u044F\u043D\u0432\u0430\u0440\u044F", "\u0444\u0435\u0432\u0440\u0430\u043B\u044F", "\u043C\u0430\u0440\u0442\u0430", "\u0430\u043F\u0440\u0435\u043B\u044F", "\u043C\u0430\u044F", "\u0438\u044E\u043D\u044F", "\u0438\u044E\u043B\u044F", "\u0430\u0432\u0433\u0443\u0441\u0442\u0430", "\u0441\u0435\u043D\u0442\u044F\u0431\u0440\u044F", "\u043E\u043A\u0442\u044F\u0431\u0440\u044F", "\u043D\u043E\u044F\u0431\u0440\u044F", "\u0434\u0435\u043A\u0430\u0431\u0440\u044F"],
+        enMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+        ruText: "\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u0441\u043F\u043E\u0441\u043E\u0431 \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043C\u0430\u043A\u0435\u0442 \u043D\u0430 \u0436\u0438\u0432\u043E\u043C \u0442\u0435\u043A\u0441\u0442\u0435 \u0431\u0435\u0437 \u043B\u0438\u0448\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u043E\u043A \u0438 \u0434\u043E\u043B\u0433\u0438\u0445 \u0441\u043E\u0433\u043B\u0430\u0441\u043E\u0432\u0430\u043D\u0438\u0439",
+        enText: "A quick way to check the layout with real-looking copy before the final texts arrive",
+        translit: { "\u0410\u043D\u043D\u0430": "anna", "\u0418\u0432\u0430\u043D": "ivan", "\u041C\u0430\u0440\u0438\u044F": "maria", "\u0410\u043B\u0435\u043A\u0441\u0435\u0439": "alexey", "\u041E\u043B\u044C\u0433\u0430": "olga", "\u0414\u043C\u0438\u0442\u0440\u0438\u0439": "dmitry", "\u0415\u043A\u0430\u0442\u0435\u0440\u0438\u043D\u0430": "ekaterina", "\u0421\u0435\u0440\u0433\u0435\u0439": "sergey", "\u041D\u0430\u0442\u0430\u043B\u044C\u044F": "natalia", "\u041F\u0430\u0432\u0435\u043B": "pavel", "\u042E\u043B\u0438\u044F": "julia", "\u0410\u0440\u0442\u0451\u043C": "artem" }
+      };
+      function fillValue(kind, original, i) {
+        const ru = /[А-Яа-яЁё]/.test(original);
+        const pick = (a, k) => a[k % a.length];
+        const rnd = (n) => Math.floor(Math.random() * n);
+        const group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ru ? "\xA0" : ",");
+        switch (kind) {
+          case "names": {
+            const k = i * 7 + rnd(5);
+            if (!ru) return pick(FILL_DATA.enFirst, k) + " " + pick(FILL_DATA.enLast, k + 3);
+            const idx = k % FILL_DATA.ruFirst.length;
+            return FILL_DATA.ruFirst[idx] + " " + pick(idx % 2 === 0 ? FILL_DATA.ruLastF : FILL_DATA.ruLastM, k + 3);
+          }
+          case "numbers": {
+            const digits = (original.match(/\d/g) || []).length;
+            const max = digits ? Math.pow(10, Math.min(digits, 7)) : 1e4;
+            return group(rnd(max));
+          }
+          case "prices": {
+            const v = (rnd(4990) + 10) * (rnd(2) ? 1 : 10);
+            return ru ? group(v) + "\xA0\u20BD" : "$" + group(v) + (rnd(2) ? ".99" : "");
+          }
+          case "dates": {
+            const d = new Date(Date.now() + (rnd(60) - 30) * 864e5);
+            return ru ? d.getDate() + " " + FILL_DATA.ruMonths[d.getMonth()] + " " + d.getFullYear() : FILL_DATA.enMonths[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+          }
+          case "emails": {
+            const k = i * 5 + rnd(7);
+            const first = ru ? FILL_DATA.translit[pick(FILL_DATA.ruFirst, k)] : pick(FILL_DATA.enFirst, k).toLowerCase();
+            return first + "." + (rnd(90) + 10) + "@example.com";
+          }
+          default: {
+            const base = ru ? FILL_DATA.ruText : FILL_DATA.enText;
+            const want = Math.max(3, original.length);
+            let out = "";
+            while (out.length < want) out += (out ? " " : "") + base;
+            out = out.slice(0, want).replace(/\s+\S*$/, "");
+            return out ? out.charAt(0).toUpperCase() + out.slice(1) : base.split(" ")[0];
+          }
+        }
+      }
+      async function fillTexts(kind) {
+        const nodes = findTranslatableTextNodes(figma.currentPage.selection);
+        if (!nodes.length) {
+          sendStatus("No visible, unlocked text layers", "error");
+          return;
+        }
+        let done = 0, failed = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          try {
+            await replaceTextKeepingStyles(nodes[i], fillValue(kind, nodes[i].characters, i));
+            done++;
+          } catch (_e) {
+            failed++;
+          }
+        }
+        sendStatus(`Filled ${done} text layer(s)` + (failed ? ` \xB7 ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
+      }
       function hexToRgb(hex) {
         let h = (hex || "#000000").replace("#", "").trim();
         if (h.length === 3) h = h.split("").map((c) => c + c).join("");
@@ -7122,6 +7192,14 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             break;
           }
           // A short description of the selection for a task the person gives the agent.
+          case "fill-names":
+          case "fill-numbers":
+          case "fill-prices":
+          case "fill-dates":
+          case "fill-emails":
+          case "fill-text":
+            await fillTexts(String(msg.type).slice(5));
+            break;
           case "get-selection-brief": {
             const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({
               id: n.id,

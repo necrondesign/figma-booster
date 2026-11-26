@@ -2583,6 +2583,7 @@ is-buffer/index.js:
     unlink:   S('<path d="M8.7 6.1l1.1-1.1a2.7 2.7 0 013.8 3.8l-1.1 1.1"/><path d="M9.3 11.9l-1.1 1.1a2.7 2.7 0 01-3.8-3.8l1.1-1.1"/><path d="M3.2 3.2l11.6 11.6"/>'),
     key:      S('<path d="M10.5 7.5a3.5 3.5 0 1 0-3.4 4.4l1.2 1.2H10v1.6h1.6v1.6h2.3l1.1-1.1V13l-5-5z"/><circle cx="6.6" cy="6.6" r="1"/>'),
     chat:     S('<path d="M3 4.5A1.5 1.5 0 014.5 3h9A1.5 1.5 0 0115 4.5v6a1.5 1.5 0 01-1.5 1.5H8l-3.5 3v-3h0A1.5 1.5 0 013 10.5z"/><path d="M6.5 7.5h.01M9 7.5h.01M11.5 7.5h.01" stroke-width="2"/>'),
+    dice:     S('<rect x="3" y="3" width="12" height="12" rx="2.5"/><path d="M6.5 6.5h.01M11.5 6.5h.01M9 9h.01M6.5 11.5h.01M11.5 11.5h.01" stroke-width="2.2"/>'),
     list:     S('<path d="M6 5h9M6 9h9M6 13h9"/><path d="M3 5h.01M3 9h.01M3 13h.01" stroke-width="2"/>'),
     radius:   S('<path d="M3 15V8a5 5 0 015-5h7"/><path d="M3 15h1.6M8.4 15H10"/><path d="M15 3v1.6M15 8.4V10"/>'),
   };
@@ -2621,6 +2622,7 @@ is-buffer/index.js:
     { id:'custom',  icon: IC.star,     label: 'Out',      cmd: 'custom-absolute', rule: 'any', extra: true },
     { id:'greed',   icon: IC.greed,    label: 'Grid',     cmd: 'grid-layout',    rule: 'any' },
     { id:'translate', icon: IC.translate, label: 'Translate', cmd: '__translate', rule: 'text', extra: true },
+    { id:'fill',    icon: IC.dice,     label: 'Fill',     cmd: '__fill',         rule: 'text', extra: true, title: 'Fill the selected text layers with sample names, numbers, prices, dates, e-mails or text' },
     { id:'agent',   icon: IC.chat,     label: 'Ask AI',   cmd: '__agent',        rule: 'always', extra: true, title: 'Give the AI agent on the MCP channel a task about the selection' },
     { id:'settings', settingsBtn: true },
   ];
@@ -2648,6 +2650,16 @@ is-buffer/index.js:
   ];
 
   // Sub-actions revealed by the smart "Art" button (▸ flyout). Not standalone toolbar tools.
+  // Fill ▸ — sample content for the selected text layers, generated in the plugin (no network).
+  const FILL_ACTIONS = [
+    { icon: IC.dice, label: 'Names',  cmd: 'fill-names',  rule: 'text', title: 'Person names — Russian if the text is in Cyrillic, otherwise English' },
+    { icon: IC.dice, label: 'Numbers', cmd: 'fill-numbers', rule: 'text', title: 'Numbers with thousands separators' },
+    { icon: IC.dice, label: 'Prices', cmd: 'fill-prices', rule: 'text', title: 'Prices — ₽ for Cyrillic text, $ otherwise' },
+    { icon: IC.dice, label: 'Dates',  cmd: 'fill-dates',  rule: 'text', title: 'Dates near today, in the text’s language' },
+    { icon: IC.dice, label: 'Emails', cmd: 'fill-emails', rule: 'text', title: 'Example e-mail addresses (example.com)' },
+    { icon: IC.dice, label: 'Text',   cmd: 'fill-text',   rule: 'text', title: 'Filler text of about the same length as the original' },
+  ];
+
   const ART_ACTIONS = [
     { icon: IC.image,    label: 'Art',   cmd: 'create-art-block', rule: 'any', title: 'Fill the selected ArtTask with the target size (and ×3) + draw a green arrow — select the object + the ArtTask' },
     { icon: IC.scissors, label: '1px',   cmd: 'frame-border',     rule: 'any', title: 'Wrap the selected objects in a 1px-border frame for clean slicing / export' },
@@ -2671,12 +2683,13 @@ is-buffer/index.js:
   //   Art▸  → ART_ACTIONS  (Art sizing / 1px / 2.67x)
   //   Comp▸ → COMP_ACTIONS (Create / Comp+ / Pick / Attach / Swap all)
   // Everything else starts hidden and lives in the Functions add-list.
-  const DEFAULT_HIDDEN = ['540', 'dev', 'zero', 'custom', 'greed', 'audit', 'radius', 'styles'];
+  const DEFAULT_HIDDEN = ['540', 'dev', 'zero', 'custom', 'greed', 'audit', 'radius', 'styles', 'fill'];
   // Кнопки, которые в этой версии впервые стали скрытыми по умолчанию. Доклеиваются
   // разово тем, у кого список скрытых уже сохранён. Доклеивать весь DEFAULT_HIDDEN нельзя:
   // это спрятало бы и то, что человек сам когда-то достал из настроек.
-  const HIDDEN_SEED = 1;
-  const NEW_HIDDEN = ['radius'];
+  const HIDDEN_SEED = 2;
+  // Buttons that became hidden by default in a given seed: each is added once to a saved list.
+  const NEW_HIDDEN_BY_SEED = { 1: ['radius'], 2: ['fill'] };
   let customTools = [];   // [{ id, name, icon (IC key), fn }] — personal, clientStorage
   // The project set lives in the Figma file (pluginData), so every file opens with its own
   // toolbar and everyone with the plugin gets the same buttons: functions plus built-ins the
@@ -2870,7 +2883,7 @@ is-buffer/index.js:
   }
 
   // Команды, которые работают заметно дольше мгновения: на них вешаем полоску.
-  const LONG_CMDS = ['run-audit', 'run-audit-fix', 'audit-fix-radius', 'clean-comments',
+  const LONG_CMDS = ['fill-names', 'fill-numbers', 'fill-prices', 'fill-dates', 'fill-emails', 'fill-text', 'run-audit', 'run-audit-fix', 'audit-fix-radius', 'clean-comments',
     'styles-fix', 'styles-delete', 'bulk-swap-to-target', 'wrap-selection'];
 
   // Полоска гаснет не по первому ответу, а когда не осталось ничего в работе:
@@ -3061,6 +3074,7 @@ is-buffer/index.js:
     }
     if (t.cmd === '__styles') { renderActionMenu(STYLES_ACTIONS); return; }
     if (t.cmd === '__agent') { renderAskAgent(); return; }
+    if (t.cmd === '__fill') { renderActionMenu(FILL_ACTIONS); return; }
     if (t.cmd === '__custom') { lastBtn = btn; post('custom-fn', { fn: t.fn, script: t.script }); return; }
     lastBtn = btn;
     busyStart(btn, t.cmd);
@@ -4657,7 +4671,9 @@ is-buffer/index.js:
       // Кнопки, появившиеся в этой версии, прячем и у тех, у кого список уже сохранён —
       // один раз, после чего человек волен достать их из настроек.
       if (msg.removed && (msg.seed || 0) < HIDDEN_SEED) {
-        for (const id of NEW_HIDDEN) if (removedIds.indexOf(id) < 0) removedIds.push(id);
+        for (let seed = (msg.seed || 0) + 1; seed <= HIDDEN_SEED; seed++) {
+          for (const id of NEW_HIDDEN_BY_SEED[seed] || []) if (removedIds.indexOf(id) < 0) removedIds.push(id);
+        }
         post('save-removed', { removed: removedIds, seed: HIDDEN_SEED });
       }
       buildToolbar();

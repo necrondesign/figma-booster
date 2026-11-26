@@ -1417,6 +1417,75 @@ async function bulkSwapToTarget(): Promise<void> {
   sendStatus(`Swapped ${count} instance(s) → ${target.name}`, count > 0 ? "success" : "error");
 }
 
+// ─── Fill ▸ sample content (generated here, nothing is fetched) ───
+
+const FILL_DATA = {
+  ruFirst: ["Анна", "Иван", "Мария", "Алексей", "Ольга", "Дмитрий", "Екатерина", "Сергей", "Наталья", "Павел", "Юлия", "Артём"],
+  // Surnames by gender, in the same order as ruFirst (even index = female).
+  ruLastF: ["Иванова", "Кузнецова", "Соколова", "Новикова", "Волкова", "Морозова"],
+  ruLastM: ["Смирнов", "Попов", "Лебедев", "Морозов", "Фёдоров", "Козлов"],
+  enFirst: ["Emma", "Liam", "Olivia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Sofia", "Leo", "Chloe", "Jack"],
+  enLast: ["Smith", "Johnson", "Brown", "Taylor", "Wilson", "Clark", "Lewis", "Walker", "Hall", "Young"],
+  ruMonths: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+  enMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  ruText: "Быстрый способ проверить макет на живом тексте без лишних правок и долгих согласований",
+  enText: "A quick way to check the layout with real-looking copy before the final texts arrive",
+  translit: { "Анна": "anna", "Иван": "ivan", "Мария": "maria", "Алексей": "alexey", "Ольга": "olga", "Дмитрий": "dmitry", "Екатерина": "ekaterina", "Сергей": "sergey", "Наталья": "natalia", "Павел": "pavel", "Юлия": "julia", "Артём": "artem" } as Record<string, string>,
+};
+
+function fillValue(kind: string, original: string, i: number): string {
+  const ru = /[А-Яа-яЁё]/.test(original);
+  const pick = <T>(a: T[], k: number): T => a[k % a.length];
+  const rnd = (n: number) => Math.floor(Math.random() * n);
+  const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ru ? "\u00a0" : ",");
+  switch (kind) {
+    case "names": {
+      const k = i * 7 + rnd(5);
+      if (!ru) return pick(FILL_DATA.enFirst, k) + " " + pick(FILL_DATA.enLast, k + 3);
+      const idx = k % FILL_DATA.ruFirst.length;
+      return FILL_DATA.ruFirst[idx] + " " + pick(idx % 2 === 0 ? FILL_DATA.ruLastF : FILL_DATA.ruLastM, k + 3);
+    }
+    case "numbers": {
+      const digits = (original.match(/\d/g) || []).length;
+      const max = digits ? Math.pow(10, Math.min(digits, 7)) : 10000;
+      return group(rnd(max));
+    }
+    case "prices": {
+      const v = (rnd(4990) + 10) * (rnd(2) ? 1 : 10);
+      return ru ? group(v) + "\u00a0₽" : "$" + group(v) + (rnd(2) ? ".99" : "");
+    }
+    case "dates": {
+      const d = new Date(Date.now() + (rnd(60) - 30) * 86400000);
+      return ru ? d.getDate() + " " + FILL_DATA.ruMonths[d.getMonth()] + " " + d.getFullYear()
+        : FILL_DATA.enMonths[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+    }
+    case "emails": {
+      const k = i * 5 + rnd(7);
+      const first = ru ? FILL_DATA.translit[pick(FILL_DATA.ruFirst, k)] : pick(FILL_DATA.enFirst, k).toLowerCase();
+      return first + "." + (rnd(90) + 10) + "@example.com";
+    }
+    default: { // text of about the original length
+      const base = ru ? FILL_DATA.ruText : FILL_DATA.enText;
+      const want = Math.max(3, original.length);
+      let out = "";
+      while (out.length < want) out += (out ? " " : "") + base;
+      out = out.slice(0, want).replace(/\s+\S*$/, "");
+      return out ? out.charAt(0).toUpperCase() + out.slice(1) : base.split(" ")[0];
+    }
+  }
+}
+
+async function fillTexts(kind: string): Promise<void> {
+  const nodes = findTranslatableTextNodes(figma.currentPage.selection);
+  if (!nodes.length) { sendStatus("No visible, unlocked text layers", "error"); return; }
+  let done = 0, failed = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    try { await replaceTextKeepingStyles(nodes[i], fillValue(kind, nodes[i].characters, i)); done++; }
+    catch (_e) { failed++; }
+  }
+  sendStatus(`Filled ${done} text layer(s)` + (failed ? ` · ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
+}
+
 // ─── Custom JSON "recipe" scripts ────────────────────────────────
 
 function hexToRgb(hex: string): RGB {
@@ -4397,6 +4466,9 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       break;
     }
     // A short description of the selection for a task the person gives the agent.
+    case "fill-names": case "fill-numbers": case "fill-prices": case "fill-dates": case "fill-emails": case "fill-text":
+      await fillTexts(String((msg as any).type).slice(5));
+      break;
     case "get-selection-brief": {
       const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({
         id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height),
