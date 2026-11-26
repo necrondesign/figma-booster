@@ -1435,8 +1435,29 @@ function fillTemplate(s: string, node: SceneNode, i: number, origName: string): 
   return String(s == null ? "" : s)
     .replace(/\{w\}/g, String(Math.round(node.width)))
     .replace(/\{h\}/g, String(Math.round(node.height)))
+    .replace(/\{x\}/g, String(Math.round(node.x)))
+    .replace(/\{y\}/g, String(Math.round(node.y)))
     .replace(/\{i\}/g, String(i))
+    .replace(/\{id\}/g, node.id)
     .replace(/\{name\}/g, origName);
+}
+
+// Params of a recipe's "cmd" op: placeholders filled in every string, and a string that is
+// exactly "{w}", "{h}", "{x}", "{y}" or "{i}" becomes a number.
+function fillParams(v: any, node: SceneNode, i: number, origName: string, depth = 0): any {
+  if (depth > 6) return v;
+  if (typeof v === "string") {
+    const whole = v.match(/^\{(w|h|x|y|i)\}$/);
+    if (whole) return Number(fillTemplate(v, node, i, origName));
+    return fillTemplate(v, node, i, origName);
+  }
+  if (Array.isArray(v)) return v.map((x) => fillParams(x, node, i, origName, depth + 1));
+  if (v && typeof v === "object") {
+    const out: any = {};
+    for (const k of Object.keys(v)) out[k] = fillParams(v[k], node, i, origName, depth + 1);
+    return out;
+  }
+  return v;
 }
 
 async function applyScriptOp(node: any, op: any, i: number, origName: string): Promise<void> {
@@ -1452,24 +1473,68 @@ async function applyScriptOp(node: any, op: any, i: number, origName: string): P
     case "fill":    if ("fills" in node) node.fills = [{ type: "SOLID", color: hexToRgb(op.color), opacity: op.opacity != null ? clamp01(Number(op.opacity)) : 1 }]; break;
     case "stroke":  if ("strokes" in node) { node.strokes = [{ type: "SOLID", color: hexToRgb(op.color) }]; if (op.weight != null && "strokeWeight" in node) node.strokeWeight = Number(op.weight); } break;
     case "rename":  node.name = fillTemplate(op.name, node as SceneNode, i, origName); break;
-    case "text":    if (node.type === "TEXT") { const f = (node as TextNode).fontName; if (f !== figma.mixed) { await figma.loadFontAsync(f as FontName); (node as TextNode).characters = String(op.value == null ? "" : op.value); } } break;
+    case "text":    if (node.type === "TEXT") { const f = (node as TextNode).fontName; if (f !== figma.mixed) { await figma.loadFontAsync(f as FontName); (node as TextNode).characters = fillTemplate(op.value, node as SceneNode, i, origName); } } break;
+    // Any MCP command, on this node: recipes reuse the 43 commands instead of new code.
+    case "cmd":     await executeMcpCommand(String(op.command || ""), fillParams(op.params || {}, node as SceneNode, i, origName)); break;
+    default:        throw new Error(`Unknown op "${op && op.op}"`);
   }
 }
 
-async function runScript(script: any): Promise<void> {
+const RECIPE_MAX_NODES = 5000;
+
+function recipeMatches(node: SceneNode, where: any): boolean {
+  if (!where || typeof where !== "object") return true;
+  if (where.type) {
+    const types = (Array.isArray(where.type) ? where.type : [where.type]).map((t: any) => String(t).toUpperCase());
+    if (!types.includes(node.type)) return false;
+  }
+  if (where.name && !node.name.toLowerCase().includes(String(where.name).toLowerCase())) return false;
+  return true;
+}
+
+// The nodes a recipe works on: the selection, its children or everything inside it.
+function recipeTargets(script: any): SceneNode[] {
   const sel = [...figma.currentPage.selection];
-  if (sel.length === 0) { sendStatus("Select objects", "error"); return; }
+  let nodes: SceneNode[] = [];
+  if (script.target === "children") {
+    for (const n of sel) if ("children" in n) nodes.push(...((n as any).children as SceneNode[]));
+  } else if (script.target === "descendants") {
+    for (const n of sel) if ("findAll" in n) nodes.push(...((n as any).findAll(() => true) as SceneNode[]));
+  } else nodes = sel;
+  return nodes.filter((n) => recipeMatches(n, script.where)).slice(0, RECIPE_MAX_NODES);
+}
+
+// Runs a recipe and reports what happened; the first errors are kept, so an agent can fix them.
+async function runRecipe(script: any): Promise<{ nodes: number; ops: number; failed: number; errors: string[] }> {
   const ops = script && Array.isArray(script.ops) ? script.ops : null;
-  if (!ops || ops.length === 0) { sendStatus("Script has no ops", "error"); return; }
-  let i = 0;
-  for (const node of sel) {
+  if (!ops || ops.length === 0) throw new Error("The recipe has no ops");
+  if (figma.currentPage.selection.length === 0) throw new Error("Select objects first");
+  const nodes = recipeTargets(script);
+  if (nodes.length === 0) throw new Error("Nothing in the selection matches the recipe's target and filter");
+  let i = 0, failed = 0;
+  const errors: string[] = [];
+  for (const node of nodes) {
     i++;
     const origName = node.name;
     for (const op of ops) {
-      try { await applyScriptOp(node, op, i, origName); } catch (_e) {}
+      try { await applyScriptOp(node, op, i, origName); }
+      catch (e) {
+        failed++;
+        if (errors.length < 5) errors.push(`${op && op.op === "cmd" ? op.command : op && op.op} on ${origName}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
-  sendStatus(`Ran ${ops.length} ops on ${sel.length}`, "success");
+  return { nodes: nodes.length, ops: ops.length, failed, errors };
+}
+
+async function runScript(script: any): Promise<void> {
+  try {
+    const r = await runRecipe(script);
+    if (r.failed) sendStatus(`Ran on ${r.nodes} · ${r.failed} step(s) failed: ${r.errors[0]}`, "error");
+    else sendStatus(`Ran ${r.ops} op(s) on ${r.nodes}`, "success");
+  } catch (e) {
+    sendStatus(e instanceof Error ? e.message : String(e), "error");
+  }
 }
 
 // ─── Custom user buttons: JSON "Code" scripts ────────────────────
@@ -4142,6 +4207,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
         type: "mcp-settings",
         enabled: !!saved.enabled,
         channel: saved.channel || "",
+        mode: saved.mode === "edit" ? "edit" : "read",
+        pet: typeof saved.pet === "string" ? saved.pet : "auto",
         port: 3055,
       });
       break;
@@ -4151,6 +4218,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       await figma.clientStorage.setAsync("mcpSettings", {
         enabled: !!m.enabled,
         channel: String(m.channel || ""),
+        mode: m.mode === "edit" ? "edit" : "read",
+        pet: ["auto", "claude", "deepseek", "kimi", "qwen", "chatgpt"].includes(m.pet) ? m.pet : "auto",
       });
       break;
     }
@@ -4162,7 +4231,10 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       const m = msg as any;
       if (m.targetFileKey && m.targetFileKey !== figma.fileKey) return;
       try {
-        const result = await executeMcpCommand(m.command, m.params);
+        // booster_run_script: a toolbar function an agent asked to run (the UI checked Access).
+        const result = m.command === "booster_run_script"
+          ? await runRecipe(m.params && m.params.script)
+          : await executeMcpCommand(m.command, m.params);
         figma.ui.postMessage({ type: "command-result", id: m.id, result });
       } catch (error) {
         figma.ui.postMessage({

@@ -157,6 +157,8 @@ export async function executeMcpCommand(command: string, params: any): Promise<a
           throw new Error("Missing sourceInstanceId parameter");
         }
       }
+      // Without targetNodeIds this used to fall through into set_layout_mode.
+      throw new Error("Missing targetNodeIds parameter");
     case "set_layout_mode":
       return await setLayoutMode(params);
     case "set_padding":

@@ -8,7 +8,9 @@
     "watch": "esbuild src/code.ts --bundle --outfile=dist/src/code.js --format=iife --platform=browser --target=es2017 --legal-comments=inline --watch",
     "build:dict": "node tools/build-dict.mjs",
     "mcp:socket": "node tools/mcp-socket.mjs",
-    "mcp:server": "cursor-talk-to-figma-mcp"
+    "mcp:server": "cursor-talk-to-figma-mcp",
+    "build:pets": "node tools/build-pets.mjs",
+    "mcp:booster": "node tools/booster-mcp.mjs"
   },
   "keywords": [],
   "author": "",
@@ -16,13 +18,15 @@
   "type": "commonjs",
   "devDependencies": {
     "@figma/plugin-typings": "^1.124.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
     "cursor-talk-to-figma-mcp": "^0.3.5",
     "dictionary-en": "^4.0.0",
     "dictionary-ru": "^3.0.0",
     "esbuild": "^0.28.2",
     "nspell": "^2.1.5",
     "typescript": "^6.0.2",
-    "ws": "^8.22.1"
+    "ws": "^8.22.1",
+    "zod": "4.6.7"
   },
   "overrides": {
     "@modelcontextprotocol/sdk": "1.32.2",

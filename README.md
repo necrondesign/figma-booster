@@ -141,12 +141,21 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 - All preferences (position, theme, order, custom buttons, hidden list) persist
   in `clientStorage`.
 
-## Kimi / Cursor MCP
+## AI agents over MCP
 
-**Settings → MCP** connects Figma Booster to Kimi, Cursor, or another MCP client
-through the Cursor Talk to Figma protocol. The panel shows the connection state,
-port **3055**, and the channel to join. The integration includes 40 tools for
-reading and editing the open file.
+**Settings → MCP** connects Figma Booster to Claude Code, Codex, Kimi Code, Qwen
+Code, Cursor or another MCP client through the Cursor Talk to Figma protocol. The
+panel is one row in place of the toolbar (the window keeps its height): connection
+state, channel, Access, Pet, Config, Help. The integration includes 43 commands for
+reading and editing the open file. By default the agent can only **read**; switch
+Access to **Edit** to let it change the file. Deleting and bulk rewrites still wait
+for **Allow** in the plugin window. The relay refuses connections from web pages.
+
+The optional **Booster MCP server** (`tools/booster-mcp.mjs`) lets the agent build
+toolbar functions for a project as JSON recipes and show the hidden built-ins a
+project needs; you approve each change. The pet follows the agent: Clawd for Claude,
+a whale for DeepSeek, a moon rabbit for Kimi, a capybara for Qwen and a chat bubble for
+ChatGPT — all drawn in Clawd's flat pixel style (see [`pets/`](pets/README.md)).
 
 ```bash
 npm install
