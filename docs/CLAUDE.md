@@ -133,6 +133,12 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
   The gear becomes a ✓ to save+exit. Pet is excluded from reorder (not draggable).
 
 ### Panels (replace `#bar`; each "back" returns to **Settings**)
+- **Row patterns (keep them):** every button is a `tool-btn` 64×50 (icon top-left, label bottom-left);
+  back / close is `backButton(kind, onclick, title)` → `.tool-btn.back-btn` 34×50, icon centred, no
+  label — `'close'` (✕) returns to the toolbar, `'back'` (←) goes one level up (Settings, languages);
+  a text field in a row is `.bar-input` (50 px high, `--btn` fill, 6 px radius, blue focus border).
+  Answer buttons (Yes/No, Allow/Decline, Save/Clear) keep their labels. Panels with a header (FAQ,
+  Functions, Log) use the 24×24 `.faq-back`.
 - **Settings** (`openSettings`): position picker (5 zones) + `Functions` · `Theme` · `Reorder` ·
   `Token` · `MCP` · `FAQ` · `Reset` + Back(✕). Width hugs content.
 - **MCP** (`openMcpPanel`): **one row of tiles in `#bar`** (body classes `settings mcp-row`), so the

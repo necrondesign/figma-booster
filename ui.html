@@ -127,6 +127,15 @@
 
   /* Language mode: bar fills the window, close button absorbs free space */
   .tool-btn.grow { align-items:center; justify-content:center; padding:0; } /* same 64×50 as normal buttons, centered icon */
+  /* Back / close in any row that replaces the toolbar: one size everywhere — narrow 34×50,
+     icon centred, no label. ✕ leaves to the toolbar, ← goes one level up (to Settings…). */
+  .tool-btn.back-btn { width:34px; align-items:center; justify-content:center; padding:0; }
+  /* Text field in a toolbar row: same height, radius and fill as the buttons next to it */
+  .bar-input { width:300px; height:50px; flex-shrink:0; border:1px solid transparent; border-radius:6px;
+    background:var(--btn); color:var(--txt); padding:0 12px; font:12px Inter, system-ui, sans-serif; outline:none; }
+  .bar-input:focus { border-color:#0c8ce9; }
+  .bar-input:disabled { opacity:.6; }
+  .bar-input::placeholder { color:var(--muted); }
 
   /* ── Edit (reorder) mode ── */
   .check-btn {
@@ -238,9 +247,7 @@
   .log-st.done { color:#24a148; } .log-st.failed, .log-st.refused { color:#e03e1a; } .log-st.declined { color:#e5a000; } .log-st.running { color:var(--label); }
   .log-empty { padding:24px; color:var(--label); font-size:12px; }
   /* Settings → Pet picker */
-  .pet-pick { align-items:center; padding:3px 0 5px; }
-  .pet-pick .btn-label { max-width:60px; }
-  .pet-prev { width:34px; height:30px; display:block; }
+  .pet-prev { width:26px; height:24px; display:block; margin:-3px 0 0 -3px; } /* the pet takes the icon slot */
   .pet-prev svg { width:100%; height:100%; overflow:visible; display:block; }
   /* Pets from a sprite sheet (Codex pet format: one row per state) */
   .pet-sheet { background-repeat:no-repeat; animation:pet-sheet var(--pet-dur) steps(var(--pet-n)) infinite; }
@@ -3160,12 +3167,7 @@ is-buffer/index.js:
       bar.appendChild(b);
     }
 
-    const back = document.createElement('button');
-    back.className = 'tool-btn grow';
-    back.title = 'Back';
-    back.innerHTML = '<span class="btn-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.5" stroke-linecap="round"><path d="M12 4L4 12M4 4l8 8"/></svg></span>';
-    back.onclick = closeSettings;
-    bar.appendChild(back);
+    bar.appendChild(backButton('close', closeSettings, 'Close Settings'));
     fitSize();
   }
 
@@ -3189,8 +3191,7 @@ is-buffer/index.js:
     inp.placeholder = hasFigmaToken ? 'Token saved — paste a new one to replace'
       : 'Figma personal access token — scopes: File content (read), Comments (read + write)';
     inp.title = 'Used only to post and clean audit comments through api.figma.com. Stored in this plugin on this computer; Reset or Clear removes it.';
-    inp.style.cssText = 'flex:1;min-width:0;margin:7px 0 7px 10px;padding:0 10px;height:36px;' +
-      'border:none;border-radius:6px;background:var(--btn);color:var(--txt);font:inherit;font-size:12px;outline:none';
+    inp.className = 'bar-input';
     inp.onkeydown = (e) => { if (e.key === 'Enter') saveBtn.onclick(); };
     bar.appendChild(inp);
 
@@ -3208,12 +3209,7 @@ is-buffer/index.js:
     clrBtn.onclick = () => { post('save-figma-token', { token: '' }); closeSettings(); };
     bar.appendChild(clrBtn);
 
-    const back = document.createElement('button');
-    back.className = 'tool-btn';
-    back.title = 'Back';
-    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span>`;
-    back.onclick = openSettings;
-    bar.appendChild(back);
+    bar.appendChild(backButton('back', openSettings));
     fitSize();
     inp.focus();
   }
@@ -3231,21 +3227,28 @@ is-buffer/index.js:
     const autoAgent = petDetected && PET_AGENTS[petDetected.agent] ? petDetected.agent : 'claude';
     for (const id of ['auto'].concat(PET_IDS)) {
       const b = document.createElement('button');
-      b.className = 'tool-btn pet-pick' + (petChoice === id ? ' sel' : '');
+      b.className = 'tool-btn' + (petChoice === id ? ' sel' : '');
       b.title = id === 'auto'
         ? 'Follow the AI agent on the MCP channel — now ' + PET_AGENTS[autoAgent]
-        : PET_AGENTS[id] + (id === 'claude' ? '' : ' (' + { deepseek: 'DeepSeek', kimi: 'Kimi Code', qwen: 'Qwen Code', chatgpt: 'ChatGPT / Codex' }[id] + ')');
+        : PET_AGENTS[id] + ({ kimi: ' (Kimi Code)', qwen: ' (Qwen Code)', chatgpt: ' (ChatGPT / Codex)' }[id] || '');
       b.innerHTML = `<span class="pet-prev">${petPreview(id === 'auto' ? autoAgent : id)}</span><span class="btn-label">${id === 'auto' ? 'Auto' : PET_AGENTS[id]}</span>`;
       b.onclick = () => { petChoice = id; mcpSave(); openPetPicker(); };
       bar.appendChild(b);
     }
-    const back = document.createElement('button');
-    back.className = 'tool-btn';
-    back.title = 'Back';
-    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span>`;
-    back.onclick = () => { petAfterSettings = false; openSettings(); };
-    bar.appendChild(back);
+    bar.appendChild(backButton('back', () => { petAfterSettings = false; openSettings(); }));
     fitSize();
+  }
+
+  // The one back / close button for rows that replace the toolbar (see .back-btn).
+  function backButton(kind, onclick, title) {
+    const b = document.createElement('button');
+    b.className = 'tool-btn back-btn';
+    b.title = title || (kind === 'close' ? 'Close' : 'Back');
+    b.innerHTML = kind === 'close'
+      ? '<span class="btn-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>'
+      : `<span class="btn-icon">${IC.chevronL}</span>`;
+    b.onclick = onclick;
+    return b;
   }
 
   function openResetDialog() {
@@ -3741,8 +3744,7 @@ is-buffer/index.js:
     inp.maxLength = 1000;
     inp.placeholder = online ? 'Task for the agent about the selection — Enter to send' : 'MCP is not connected — Settings → MCP';
     inp.disabled = !online;
-    inp.style.cssText = 'width:320px;min-width:0;margin:7px 0 7px 4px;padding:0 10px;height:36px;border:none;border-radius:6px;' +
-      'background:var(--btn);color:var(--txt);font:inherit;font-size:12px;outline:none';
+    inp.className = 'bar-input';
     const send = document.createElement('button');
     send.className = 'tool-btn primary';
     send.disabled = !online;
@@ -3758,11 +3760,8 @@ is-buffer/index.js:
     };
     inp.onkeydown = (e) => { if (e.key === 'Enter') send.onclick(); if (e.key === 'Escape') back.onclick(); };
     const queued = agentTasks.filter(t => t.status !== 'done').length;
-    const back = document.createElement('button');
-    back.className = 'tool-btn';
-    back.title = queued ? queued + ' task(s) waiting for the agent' : 'Back';
-    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span><span class="btn-label">${queued ? queued + ' open' : 'Back'}</span>`;
-    back.onclick = () => { buildToolbar(); applyEnable(); fitSize(); };
+    const back = backButton('close', () => { buildToolbar(); applyEnable(); fitSize(); },
+      queued ? 'Close — ' + queued + ' task(s) still waiting for the agent' : 'Close');
     bar.appendChild(inp); bar.appendChild(send); bar.appendChild(back);
     fitSize();
     if (online) inp.focus();
@@ -3870,12 +3869,7 @@ is-buffer/index.js:
       document.body.classList.remove('settings', 'mcp-row');
       openFaq(FAQ.findIndex(f => f.name === 'MCP'));
     }).title = 'How to connect an agent';
-    const back = document.createElement('button');
-    back.className = 'tool-btn';
-    back.title = 'Back';
-    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span>`;
-    back.onclick = openSettings;
-    bar.appendChild(back);
+    bar.appendChild(backButton('back', openSettings));
     mcpUpdatePanel();
     fitSize();
   }
@@ -4242,12 +4236,7 @@ is-buffer/index.js:
       };
       bar.appendChild(b);
     }
-    const back = document.createElement('button');
-    back.className = 'tool-btn grow';
-    back.title = 'Cancel';
-    back.innerHTML = '<span class="btn-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>';
-    back.onclick = () => { buildToolbar(); applyEnable(); fitSize(); };
-    bar.appendChild(back);
+    bar.appendChild(backButton('close', () => { buildToolbar(); applyEnable(); fitSize(); }, 'Cancel'));
     fitSize();
   }
 
@@ -4266,12 +4255,7 @@ is-buffer/index.js:
       b.onclick = () => { if (b.disabled) return; lastBtn = b; busyStart(b, a.cmd); post(a.cmd); };
       bar.appendChild(b);
     }
-    const back = document.createElement('button');
-    back.className = 'tool-btn grow';
-    back.title = 'Back';
-    back.innerHTML = '<span class="btn-icon"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="rgba(255,255,255,.85)" stroke-width="1.5" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg></span>';
-    back.onclick = () => { buildToolbar(); applyEnable(); fitSize(); };
-    bar.appendChild(back);
+    bar.appendChild(backButton('close', () => { buildToolbar(); applyEnable(); fitSize(); }));
     applyEnable(); // reflect current selection on the action buttons
     fitSize();
   }
@@ -4289,11 +4273,7 @@ is-buffer/index.js:
     yes.innerHTML = `<span class="btn-icon">${IC.check}</span><span class="btn-label">Translate</span>`;
     yes.onclick = () => { uiFlags.googleOk = true; post('set-ui-flag', { key: 'googleOk', value: true }); runTranslate(); buildToolbar(); applyEnable(); fitSize(); };
     bar.appendChild(yes);
-    const no = document.createElement('button');
-    no.className = 'tool-btn';
-    no.innerHTML = `<span class="btn-icon">${IC.chevronL}</span><span class="btn-label">Back</span>`;
-    no.onclick = renderLangs;
-    bar.appendChild(no);
+    bar.appendChild(backButton('back', renderLangs, 'Back to languages'));
     fitSize();
   }
 
