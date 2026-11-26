@@ -1803,6 +1803,7 @@ const AUDIT_TITLES: Record<string, string> = {
   B04: "Градиент без переменной",
   B05: "Цвет иконки без переменной",
   B06: "Цвет тени без переменной",
+  B07: "Низкий контраст текста",
 };
 
 // Одна строка на весь комментарий: в чём суть правила. Дальше идёт список слоёв.
@@ -1835,6 +1836,7 @@ const AUDIT_WHAT: Record<string, string> = {
   B04: "Цвета в градиенте заданы вручную: ни один стоп не привязан к переменной библиотеки. Правило R08 смотрит только сплошные заливки и градиенты не разбирает вовсе.",
   B05: "Заливка векторной фигуры задана вручную. R08 векторы не разбирает, хотя цвет иконки сравнивается на прогоне так же, как любой другой.",
   B06: "Цвет тени или свечения задан вручную. Эффекты не разбирает ни одно правило чек-листа, а в экспорт они попадают.",
+  B07: "Текст читается плохо: контраст с фоном ниже WCAG AA — 4.5:1 для обычного текста и 3:1 для крупного (от 24 px или от 18.66 px жирным).",
 };
 
 // Рекомендация — что именно сделать. Попадает в комментарий отдельной строкой.
@@ -1866,6 +1868,7 @@ const AUDIT_HINTS: Record<string, string> = {
   B04: "привяжите каждый стоп градиента к токену дизайн-системы — стоп держит свою переменную отдельно от заливки.",
   B05: "привяжите заливку иконки к токену; если иконка приходит из библиотеки, проверьте, что цвет задан в самом компоненте, а не переопределён здесь.",
   B06: "привяжите цвет эффекта к токену или вынесите эффект в стиль библиотеки.",
+  B07: "возьмите более тёмный (или на тёмном фоне — более светлый) токен текста; если цвет задан намеренно для неактивного состояния, оставьте как есть.",
   B03: "проверьте написание. Если слово правильное и просто редкое — продуктовое название, имя, сленг — используйте его в макетах ещё раз, и правило замолчит.",
 };
 
@@ -2138,6 +2141,94 @@ function suggestedName(n: SceneNode): string | null {
   return null;
 }
 
+// ── B07: WCAG contrast of a text over the nearest opaque solid background ──
+function relLum(c: RGB): number {
+  const ch = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+}
+function contrastRatio(a: RGB, b: RGB): number {
+  const la = relLum(a), lb = relLum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function boxOf(n: SceneNode): Rect | null { return ((n as any).absoluteBoundingBox as Rect) || null; }
+function covers(outer: Rect | null, inner: Rect | null): boolean {
+  return !!outer && !!inner && outer.x <= inner.x + 0.5 && outer.y <= inner.y + 0.5 &&
+    outer.x + outer.width >= inner.x + inner.width - 0.5 && outer.y + outer.height >= inner.y + inner.height - 0.5;
+}
+// The node's own background as one opaque colour; null = none; "unknown" = image, gradient,
+// transparency or anything we cannot judge (then the rule stays silent).
+function opaqueFill(n: SceneNode): RGB | null | "unknown" {
+  const fills = (n as any).fills;
+  if (fills === figma.mixed) return "unknown";
+  if (!Array.isArray(fills)) return null;
+  const vis = (fills as Paint[]).filter((p) => p.visible !== false && (p.opacity === undefined || p.opacity > 0));
+  if (!vis.length) return null;
+  const top = vis[vis.length - 1];
+  if (top.type !== "SOLID") return "unknown";
+  const nodeOpacity = typeof (n as any).opacity === "number" ? (n as any).opacity : 1;
+  if ((top.opacity !== undefined && top.opacity < 0.99) || nodeOpacity < 0.99) return "unknown";
+  return (top as SolidPaint).color;
+}
+function backgroundUnder(text: SceneNode, root: SceneNode): RGB | null {
+  const tb = boxOf(text);
+  let cur: SceneNode = text;
+  for (let depth = 0; depth < 40; depth++) {
+    const parent = cur.parent as (SceneNode & ChildrenMixin) | null;
+    if (!parent || !("children" in parent)) return null;
+    const idx = parent.children.indexOf(cur);
+    for (let i = idx - 1; i >= 0; i--) {             // siblings below, nearest first
+      const sib = parent.children[i];
+      if (!sib.visible || !covers(boxOf(sib), tb)) continue;
+      const f = opaqueFill(sib);
+      if (f === "unknown") return null;
+      if (f) return f;
+    }
+    const own = opaqueFill(parent as SceneNode);
+    if (own === "unknown") return null;
+    if (own && covers(boxOf(parent as SceneNode), tb)) return own;
+    if ((parent as SceneNode).id === root.id) return null;
+    cur = parent as SceneNode;
+  }
+  return null;
+}
+function hexToRgb01(hex: string): RGB | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
+function contrastFinding(n: TextNode, root: SceneNode, tokens: TokenMap): { text: string; hint?: string } | null {
+  if (n.fills === figma.mixed || !Array.isArray(n.fills)) return null;
+  const vis = (n.fills as Paint[]).filter((p) => p.visible !== false);
+  if (vis.length !== 1 || vis[0].type !== "SOLID") return null;
+  const paint = vis[0] as SolidPaint;
+  const alpha = (paint.opacity === undefined ? 1 : paint.opacity) * (typeof n.opacity === "number" ? n.opacity : 1);
+  if (alpha < 0.05) return null;
+  const bg = backgroundUnder(n, root);
+  if (!bg) return null;
+  const fg: RGB = { r: paint.color.r * alpha + bg.r * (1 - alpha), g: paint.color.g * alpha + bg.g * (1 - alpha), b: paint.color.b * alpha + bg.b * (1 - alpha) };
+  const size = n.fontSize === figma.mixed ? 0 : (n.fontSize as number);
+  const weight = n.fontWeight === figma.mixed ? 400 : (n.fontWeight as number);
+  if (!size) return null;
+  const large = size >= 24 || (size >= 18.66 && weight >= 700);
+  const need = large ? 3 : 4.5;
+  const ratio = contrastRatio(fg, bg);
+  if (ratio >= need) return null;
+  // Nearest library colour that passes on this background.
+  let best: { name: string; d: number } | null = null;
+  tokens.byHex.forEach((ids, key) => {
+    const c = hexToRgb01(key.split("@")[0]);
+    if (!c || !/@FF$/i.test(key) || contrastRatio(c, bg) < need) return;
+    const d = (c.r - paint.color.r) ** 2 + (c.g - paint.color.g) ** 2 + (c.b - paint.color.b) ** 2;
+    if (!best || d < best.d) best = { name: tokens.nameById.get(ids[0]) || key, d };
+  });
+  const found = best as { name: string; d: number } | null;
+  return {
+    text: `Контраст ${ratio.toFixed(1)}:1 у "${n.name}" (${Math.round(size)} px), нужно ${need}:1.`,
+    hint: found ? `ближайший токен с нужным контрастом: "${found.name}"` : undefined,
+  };
+}
+
 async function auditNode(root: SceneNode, tokens: TokenMap, ctx: AuditCtx): Promise<Finding[]> {
   const out: Finding[] = [];
   const push = (rule: string, severity: Finding["severity"], text: string, n: SceneNode, hint?: string, fix?: AuditFix) =>
@@ -2183,6 +2274,11 @@ async function auditNode(root: SceneNode, tokens: TokenMap, ctx: AuditCtx): Prom
     if (n !== root && n.visible === false) {
       if (!insideInstance) push("R16", "warn", `Слой "${n.name}" снят глазом.`, n);
       return;
+    }
+
+    if (n.type === "TEXT" && !insideInstance) {
+      const c = contrastFinding(n as TextNode, root, tokens);
+      if (c) push("B07", "warn", c.text, n, c.hint);
     }
 
     const paintGroups: Array<{ target: "fills" | "strokes"; list: any; styleId: any }> = [

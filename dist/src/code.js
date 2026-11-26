@@ -4863,7 +4863,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B03: "\u0421\u043B\u043E\u0432\u043E \u043D\u0435 \u0438\u0437 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
         B04: "\u0413\u0440\u0430\u0434\u0438\u0435\u043D\u0442 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
         B05: "\u0426\u0432\u0435\u0442 \u0438\u043A\u043E\u043D\u043A\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
-        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439"
+        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
+        B07: "\u041D\u0438\u0437\u043A\u0438\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 \u0442\u0435\u043A\u0441\u0442\u0430"
       };
       var AUDIT_WHAT = {
         R01: "\u0421\u0441\u044B\u043B\u043A\u0430 \u0434\u043B\u044F \u0430\u0432\u0442\u043E\u0442\u0435\u0441\u0442\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0432\u0435\u0441\u0442\u0438 \u043D\u0430 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u043E\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u044D\u043A\u0440\u0430\u043D\u0430, \u0430 \u043D\u0435 \u043D\u0430 \u0434\u043E\u0441\u043A\u0443 \u0441\u043E \u043C\u043D\u043E\u0436\u0435\u0441\u0442\u0432\u043E\u043C \u044D\u043A\u0440\u0430\u043D\u043E\u0432.",
@@ -4893,7 +4894,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B03: "\u0421\u043B\u043E\u0432\u0430 \u043D\u0435\u0442 \u043D\u0438 \u0432 \u0440\u0443\u0441\u0441\u043A\u043E\u043C, \u043D\u0438 \u0432 \u0430\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u043E\u043C \u0441\u043B\u043E\u0432\u0430\u0440\u0435, \u0438 \u0432 \u043C\u0430\u043A\u0435\u0442\u0430\u0445 \u043E\u043D\u043E \u0432\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u0442\u0441\u044F \u043E\u0434\u0438\u043D-\u0434\u0432\u0430 \u0440\u0430\u0437\u0430.",
         B04: "\u0426\u0432\u0435\u0442\u0430 \u0432 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u0435 \u0437\u0430\u0434\u0430\u043D\u044B \u0432\u0440\u0443\u0447\u043D\u0443\u044E: \u043D\u0438 \u043E\u0434\u0438\u043D \u0441\u0442\u043E\u043F \u043D\u0435 \u043F\u0440\u0438\u0432\u044F\u0437\u0430\u043D \u043A \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438. \u041F\u0440\u0430\u0432\u0438\u043B\u043E R08 \u0441\u043C\u043E\u0442\u0440\u0438\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043F\u043B\u043E\u0448\u043D\u044B\u0435 \u0437\u0430\u043B\u0438\u0432\u043A\u0438 \u0438 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u0432\u043E\u0432\u0441\u0435.",
         B05: "\u0417\u0430\u043B\u0438\u0432\u043A\u0430 \u0432\u0435\u043A\u0442\u043E\u0440\u043D\u043E\u0439 \u0444\u0438\u0433\u0443\u0440\u044B \u0437\u0430\u0434\u0430\u043D\u0430 \u0432\u0440\u0443\u0447\u043D\u0443\u044E. R08 \u0432\u0435\u043A\u0442\u043E\u0440\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442, \u0445\u043E\u0442\u044F \u0446\u0432\u0435\u0442 \u0438\u043A\u043E\u043D\u043A\u0438 \u0441\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u043D\u0430 \u043F\u0440\u043E\u0433\u043E\u043D\u0435 \u0442\u0430\u043A \u0436\u0435, \u043A\u0430\u043A \u043B\u044E\u0431\u043E\u0439 \u0434\u0440\u0443\u0433\u043E\u0439.",
-        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0438\u043B\u0438 \u0441\u0432\u0435\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u0432\u0440\u0443\u0447\u043D\u0443\u044E. \u042D\u0444\u0444\u0435\u043A\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u043D\u0438 \u043E\u0434\u043D\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0435\u043A-\u043B\u0438\u0441\u0442\u0430, \u0430 \u0432 \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442."
+        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0438\u043B\u0438 \u0441\u0432\u0435\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u0432\u0440\u0443\u0447\u043D\u0443\u044E. \u042D\u0444\u0444\u0435\u043A\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u043D\u0438 \u043E\u0434\u043D\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0435\u043A-\u043B\u0438\u0441\u0442\u0430, \u0430 \u0432 \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442.",
+        B07: "\u0422\u0435\u043A\u0441\u0442 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044F \u043F\u043B\u043E\u0445\u043E: \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 \u0441 \u0444\u043E\u043D\u043E\u043C \u043D\u0438\u0436\u0435 WCAG AA \u2014 4.5:1 \u0434\u043B\u044F \u043E\u0431\u044B\u0447\u043D\u043E\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430 \u0438 3:1 \u0434\u043B\u044F \u043A\u0440\u0443\u043F\u043D\u043E\u0433\u043E (\u043E\u0442 24 px \u0438\u043B\u0438 \u043E\u0442 18.66 px \u0436\u0438\u0440\u043D\u044B\u043C)."
       };
       var AUDIT_HINTS = {
         R01: "\u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u043D\u0430 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u044B\u0439 \u044D\u043A\u0440\u0430\u043D \u0432\u043D\u0443\u0442\u0440\u0438 \u043F\u043E\u043B\u043E\u0442\u043D\u0430 \u2014 \u0438\u043B\u0438 \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u044D\u0442\u043E\u0442 \u044D\u043A\u0440\u0430\u043D \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 Find \u0435\u0449\u0451 \u0440\u0430\u0437.",
@@ -4923,6 +4925,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B04: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u043A\u0430\u0436\u0434\u044B\u0439 \u0441\u0442\u043E\u043F \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u0430 \u043A \u0442\u043E\u043A\u0435\u043D\u0443 \u0434\u0438\u0437\u0430\u0439\u043D-\u0441\u0438\u0441\u0442\u0435\u043C\u044B \u2014 \u0441\u0442\u043E\u043F \u0434\u0435\u0440\u0436\u0438\u0442 \u0441\u0432\u043E\u044E \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u0443\u044E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E \u043E\u0442 \u0437\u0430\u043B\u0438\u0432\u043A\u0438.",
         B05: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u0437\u0430\u043B\u0438\u0432\u043A\u0443 \u0438\u043A\u043E\u043D\u043A\u0438 \u043A \u0442\u043E\u043A\u0435\u043D\u0443; \u0435\u0441\u043B\u0438 \u0438\u043A\u043E\u043D\u043A\u0430 \u043F\u0440\u0438\u0445\u043E\u0434\u0438\u0442 \u0438\u0437 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E \u0446\u0432\u0435\u0442 \u0437\u0430\u0434\u0430\u043D \u0432 \u0441\u0430\u043C\u043E\u043C \u043A\u043E\u043C\u043F\u043E\u043D\u0435\u043D\u0442\u0435, \u0430 \u043D\u0435 \u043F\u0435\u0440\u0435\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0451\u043D \u0437\u0434\u0435\u0441\u044C.",
         B06: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u0446\u0432\u0435\u0442 \u044D\u0444\u0444\u0435\u043A\u0442\u0430 \u043A \u0442\u043E\u043A\u0435\u043D\u0443 \u0438\u043B\u0438 \u0432\u044B\u043D\u0435\u0441\u0438\u0442\u0435 \u044D\u0444\u0444\u0435\u043A\u0442 \u0432 \u0441\u0442\u0438\u043B\u044C \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438.",
+        B07: "\u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u0431\u043E\u043B\u0435\u0435 \u0442\u0451\u043C\u043D\u044B\u0439 (\u0438\u043B\u0438 \u043D\u0430 \u0442\u0451\u043C\u043D\u043E\u043C \u0444\u043E\u043D\u0435 \u2014 \u0431\u043E\u043B\u0435\u0435 \u0441\u0432\u0435\u0442\u043B\u044B\u0439) \u0442\u043E\u043A\u0435\u043D \u0442\u0435\u043A\u0441\u0442\u0430; \u0435\u0441\u043B\u0438 \u0446\u0432\u0435\u0442 \u0437\u0430\u0434\u0430\u043D \u043D\u0430\u043C\u0435\u0440\u0435\u043D\u043D\u043E \u0434\u043B\u044F \u043D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u044F, \u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043A\u0430\u043A \u0435\u0441\u0442\u044C.",
         B03: "\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u0438\u0435. \u0415\u0441\u043B\u0438 \u0441\u043B\u043E\u0432\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E\u0435 \u0438 \u043F\u0440\u043E\u0441\u0442\u043E \u0440\u0435\u0434\u043A\u043E\u0435 \u2014 \u043F\u0440\u043E\u0434\u0443\u043A\u0442\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435, \u0438\u043C\u044F, \u0441\u043B\u0435\u043D\u0433 \u2014 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0435\u0433\u043E \u0432 \u043C\u0430\u043A\u0435\u0442\u0430\u0445 \u0435\u0449\u0451 \u0440\u0430\u0437, \u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0437\u0430\u043C\u043E\u043B\u0447\u0438\u0442."
       };
       var NODE_NAME_RE = /^[^/]+ \/ ([^/]+ \/ )?[^/]+ \/ (Light|Dark)\s*$/;
@@ -5128,6 +5131,90 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         return null;
       }
+      function relLum(c) {
+        const ch = (v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+      function contrastRatio(a, b) {
+        const la = relLum(a), lb = relLum(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      }
+      function boxOf(n) {
+        return n.absoluteBoundingBox || null;
+      }
+      function covers(outer, inner) {
+        return !!outer && !!inner && outer.x <= inner.x + 0.5 && outer.y <= inner.y + 0.5 && outer.x + outer.width >= inner.x + inner.width - 0.5 && outer.y + outer.height >= inner.y + inner.height - 0.5;
+      }
+      function opaqueFill(n) {
+        const fills = n.fills;
+        if (fills === figma.mixed) return "unknown";
+        if (!Array.isArray(fills)) return null;
+        const vis = fills.filter((p) => p.visible !== false && (p.opacity === void 0 || p.opacity > 0));
+        if (!vis.length) return null;
+        const top = vis[vis.length - 1];
+        if (top.type !== "SOLID") return "unknown";
+        const nodeOpacity = typeof n.opacity === "number" ? n.opacity : 1;
+        if (top.opacity !== void 0 && top.opacity < 0.99 || nodeOpacity < 0.99) return "unknown";
+        return top.color;
+      }
+      function backgroundUnder(text, root) {
+        const tb = boxOf(text);
+        let cur = text;
+        for (let depth = 0; depth < 40; depth++) {
+          const parent = cur.parent;
+          if (!parent || !("children" in parent)) return null;
+          const idx = parent.children.indexOf(cur);
+          for (let i = idx - 1; i >= 0; i--) {
+            const sib = parent.children[i];
+            if (!sib.visible || !covers(boxOf(sib), tb)) continue;
+            const f = opaqueFill(sib);
+            if (f === "unknown") return null;
+            if (f) return f;
+          }
+          const own = opaqueFill(parent);
+          if (own === "unknown") return null;
+          if (own && covers(boxOf(parent), tb)) return own;
+          if (parent.id === root.id) return null;
+          cur = parent;
+        }
+        return null;
+      }
+      function hexToRgb01(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return { r: (n >> 16 & 255) / 255, g: (n >> 8 & 255) / 255, b: (n & 255) / 255 };
+      }
+      function contrastFinding(n, root, tokens) {
+        if (n.fills === figma.mixed || !Array.isArray(n.fills)) return null;
+        const vis = n.fills.filter((p) => p.visible !== false);
+        if (vis.length !== 1 || vis[0].type !== "SOLID") return null;
+        const paint = vis[0];
+        const alpha = (paint.opacity === void 0 ? 1 : paint.opacity) * (typeof n.opacity === "number" ? n.opacity : 1);
+        if (alpha < 0.05) return null;
+        const bg = backgroundUnder(n, root);
+        if (!bg) return null;
+        const fg = { r: paint.color.r * alpha + bg.r * (1 - alpha), g: paint.color.g * alpha + bg.g * (1 - alpha), b: paint.color.b * alpha + bg.b * (1 - alpha) };
+        const size = n.fontSize === figma.mixed ? 0 : n.fontSize;
+        const weight = n.fontWeight === figma.mixed ? 400 : n.fontWeight;
+        if (!size) return null;
+        const large = size >= 24 || size >= 18.66 && weight >= 700;
+        const need = large ? 3 : 4.5;
+        const ratio = contrastRatio(fg, bg);
+        if (ratio >= need) return null;
+        let best = null;
+        tokens.byHex.forEach((ids, key) => {
+          const c = hexToRgb01(key.split("@")[0]);
+          if (!c || !/@FF$/i.test(key) || contrastRatio(c, bg) < need) return;
+          const d = (c.r - paint.color.r) ** 2 + (c.g - paint.color.g) ** 2 + (c.b - paint.color.b) ** 2;
+          if (!best || d < best.d) best = { name: tokens.nameById.get(ids[0]) || key, d };
+        });
+        const found = best;
+        return {
+          text: `\u041A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 ${ratio.toFixed(1)}:1 \u0443 "${n.name}" (${Math.round(size)} px), \u043D\u0443\u0436\u043D\u043E ${need}:1.`,
+          hint: found ? `\u0431\u043B\u0438\u0436\u0430\u0439\u0448\u0438\u0439 \u0442\u043E\u043A\u0435\u043D \u0441 \u043D\u0443\u0436\u043D\u044B\u043C \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442\u043E\u043C: "${found.name}"` : void 0
+        };
+      }
       async function auditNode(root, tokens, ctx) {
         const out = [];
         const push = (rule, severity, text, n, hint, fix) => out.push({
@@ -5173,6 +5260,10 @@ Processing annotation ${i + 1}/${annotations.length}:`,
           if (n !== root && n.visible === false) {
             if (!insideInstance) push("R16", "warn", `\u0421\u043B\u043E\u0439 "${n.name}" \u0441\u043D\u044F\u0442 \u0433\u043B\u0430\u0437\u043E\u043C.`, n);
             return;
+          }
+          if (n.type === "TEXT" && !insideInstance) {
+            const c = contrastFinding(n, root, tokens);
+            if (c) push("B07", "warn", c.text, n, c.hint);
           }
           const paintGroups = [
             { target: "fills", list: n.fills, styleId: n.fillStyleId },
