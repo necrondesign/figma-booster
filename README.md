@@ -18,7 +18,8 @@ After a reset the row is:
 **Art ▸** · **Comp ▸** · **Translate**
 
 Collapsed it shows the first few tools + the expand arrow. Everything else
-(540px, Dev, Zero, Out, Grid) starts hidden and can be re‑added in Functions.
+(540px, Dev, Zero, Out, Grid, Audit, Radius, Styles, Fill) starts hidden and can be
+re‑added in Functions. **Ask AI** appears while the MCP bridge is on.
 
 ## Tools
 

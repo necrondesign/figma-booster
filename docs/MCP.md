@@ -1,4 +1,4 @@
-# Kimi / Cursor MCP
+# AI agents over MCP
 
 Figma Booster supports the **Cursor Talk to Figma MCP** protocol. Claude Code, Codex, Kimi Code, Qwen Code, Cursor or another MCP client can read and edit the currently open Figma file through the plugin. A second, optional server — the **Booster MCP server** — lets the agent build toolbar functions for a project (see [Agent functions](#agent-functions)) and tells the plugin which agent is working. The plugin handles 43 commands (`executeMcpCommand` in `src/mcp-commands.ts`) and the relay answers `list_files` itself: document and selection reading, node creation and editing, text, styles, components, auto-layout, annotations, connections, and image export.
 

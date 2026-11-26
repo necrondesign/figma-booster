@@ -30,10 +30,10 @@ recoverable from the code.
     `node --check` (extract `/<script>([\s\S]*?)<\/script>/`). It is plain browser JS.
 - **manifest.json:** `main: dist/src/code.js`, `ui: ui.html`, `networkAccess` allows
   `translate.googleapis.com`, `api.figma.com`, and `ws://localhost:3055` for MCP.
-- **Verifying:** the user (Stepan) checks in Figma himself. **Do NOT use browser-preview
+- **Verifying:** the owner checks in Figma. **Do NOT use browser-preview
   tools** unless asked. For UI logic you can simulate `ui.html`'s script in Node with a
   mock `document`/`parent` (see how prior sessions tested `composeTools`/pet logic).
-- **Commits:** never add an AI co-author — author is Stepan only.
+- **Commits:** never add an AI co-author — author `necrondesign` (GitHub noreply e-mail from `git log`).
 
 ---
 
