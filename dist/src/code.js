@@ -7121,6 +7121,42 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             figma.root.setPluginData("boosterProject", raw);
             break;
           }
+          // A short description of the selection for a task the person gives the agent.
+          case "get-selection-brief": {
+            const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({
+              id: n.id,
+              name: n.name,
+              type: n.type,
+              width: Math.round(n.width),
+              height: Math.round(n.height)
+            }));
+            figma.ui.postMessage({ type: "selection-brief", nodes, page: figma.currentPage.name });
+            break;
+          }
+          // Activity log → select the layers a command touched (on their page) and zoom to them.
+          case "focus-nodes": {
+            const ids = Array.isArray(msg.ids) ? msg.ids.slice(0, 50) : [];
+            const found = [];
+            for (const id of ids) {
+              const n = await figma.getNodeByIdAsync(String(id));
+              if (n && !n.removed && "visible" in n) found.push(n);
+            }
+            if (!found.length) {
+              sendStatus("Those layers no longer exist", "error");
+              break;
+            }
+            let page = found[0].parent;
+            while (page && page.type !== "PAGE") page = page.parent;
+            if (page && page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page);
+            const here = found.filter((n) => {
+              let p = n.parent;
+              while (p && p.type !== "PAGE") p = p.parent;
+              return p && p.id === figma.currentPage.id;
+            });
+            figma.currentPage.selection = here;
+            figma.viewport.scrollAndZoomIntoView(here);
+            break;
+          }
           case "get-ui-flags":
             figma.ui.postMessage({ type: "ui-flags", flags: await figma.clientStorage.getAsync("uiFlags") || {} });
             break;

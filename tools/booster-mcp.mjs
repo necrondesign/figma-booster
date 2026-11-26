@@ -156,5 +156,27 @@ server.tool('booster_set_toolbar',
 server.tool('booster_run_function', 'Run a toolbar function on the current selection in Figma (Access must be Edit).',
   { id: z.string() }, wrap(async ({ id }) => command('booster_run_function', { id })));
 
+// Tasks the person writes in Figma (toolbar → Ask AI). MCP is request/response, so the agent
+// asks for them: booster_wait_task blocks until one arrives.
+server.tool('booster_get_tasks',
+  'Tasks the person in Figma gave you with the Ask AI button (text, file, selected layers). Returns at once; taken tasks are marked as taken.',
+  {}, wrap(async () => command('booster_get_tasks', { take: true })));
+
+server.tool('booster_wait_task',
+  'Wait until the person in Figma sends a task with the Ask AI button, then return it. Use it to stay on call while the person designs. When done, report with booster_task_done.',
+  { timeoutSec: z.number().int().min(5).max(600).optional().describe('How long to wait, default 300 s') },
+  wrap(async ({ timeoutSec = 300 }) => {
+    const until = Date.now() + timeoutSec * 1000;
+    while (Date.now() < until) {
+      const r = await command('booster_get_tasks', { take: true });
+      if (r && Array.isArray(r.tasks) && r.tasks.length) return r;
+      await new Promise((ok) => setTimeout(ok, 2000));
+    }
+    return { tasks: [], note: `No task in ${timeoutSec} s.` };
+  }));
+
+server.tool('booster_task_done', 'Tell the person in Figma that a task is finished, with a one-line summary (shown as a notification).',
+  { id: z.string(), summary: z.string().max(500) }, wrap(async (args) => command('booster_task_done', args)));
+
 await server.connect(new StdioServerTransport());
 log('ready');

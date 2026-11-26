@@ -225,6 +225,18 @@
   .mcp-confirm-title, .mcp-confirm-text { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .mcp-confirm-title { font-weight:600; }
   .mcp-confirm-text { margin-top:3px; color:var(--label); font-size:11px; }
+  /* Agent activity log (opens from the MCP row, like FAQ) */
+  .log-hint { color:var(--muted); font-size:10px; margin-left:auto; }
+  .log-clear { margin-left:8px; }
+  .log-body { flex:1; min-height:0; overflow-y:auto; padding:6px 10px; scrollbar-width:none; }
+  .log-row { display:grid; grid-template-columns:56px 64px 170px 60px 1fr; gap:8px; align-items:center; padding:6px 6px; border-radius:5px; cursor:pointer; font-size:11px; }
+  .log-row:hover { background:var(--btn); }
+  .log-time, .log-n, .log-note { color:var(--label); }
+  .log-cmd { font:11px ui-monospace, SFMono-Regular, Menlo, monospace; color:var(--txt); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .log-note { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .log-st { font-weight:600; }
+  .log-st.done { color:#24a148; } .log-st.failed, .log-st.refused { color:#e03e1a; } .log-st.declined { color:#e5a000; } .log-st.running { color:var(--label); }
+  .log-empty { padding:24px; color:var(--label); font-size:12px; }
   /* Pets from a sprite sheet (Codex pet format: one row per state) */
   .pet-sheet { background-repeat:no-repeat; animation:pet-sheet var(--pet-dur) steps(var(--pet-n)) infinite; }
   .pet-sheet.pixel { image-rendering:pixelated; }
@@ -2570,6 +2582,8 @@ is-buffer/index.js:
     wand:     S('<path d="M2.6 15.4L10.4 7.6"/><path d="M12.6 2.2l.62 1.56 1.56.62-1.56.62-.62 1.56-.62-1.56-1.56-.62 1.56-.62z"/><path d="M5.6 3.1l.42 1.06 1.06.42-1.06.42-.42 1.06-.42-1.06-1.06-.42 1.06-.42z"/>'),
     unlink:   S('<path d="M8.7 6.1l1.1-1.1a2.7 2.7 0 013.8 3.8l-1.1 1.1"/><path d="M9.3 11.9l-1.1 1.1a2.7 2.7 0 01-3.8-3.8l1.1-1.1"/><path d="M3.2 3.2l11.6 11.6"/>'),
     key:      S('<path d="M10.5 7.5a3.5 3.5 0 1 0-3.4 4.4l1.2 1.2H10v1.6h1.6v1.6h2.3l1.1-1.1V13l-5-5z"/><circle cx="6.6" cy="6.6" r="1"/>'),
+    chat:     S('<path d="M3 4.5A1.5 1.5 0 014.5 3h9A1.5 1.5 0 0115 4.5v6a1.5 1.5 0 01-1.5 1.5H8l-3.5 3v-3h0A1.5 1.5 0 013 10.5z"/><path d="M6.5 7.5h.01M9 7.5h.01M11.5 7.5h.01" stroke-width="2"/>'),
+    list:     S('<path d="M6 5h9M6 9h9M6 13h9"/><path d="M3 5h.01M3 9h.01M3 13h.01" stroke-width="2"/>'),
     radius:   S('<path d="M3 15V8a5 5 0 015-5h7"/><path d="M3 15h1.6M8.4 15H10"/><path d="M15 3v1.6M15 8.4V10"/>'),
   };
 
@@ -2607,6 +2621,7 @@ is-buffer/index.js:
     { id:'custom',  icon: IC.star,     label: 'Out',      cmd: 'custom-absolute', rule: 'any', extra: true },
     { id:'greed',   icon: IC.greed,    label: 'Grid',     cmd: 'grid-layout',    rule: 'any' },
     { id:'translate', icon: IC.translate, label: 'Translate', cmd: '__translate', rule: 'text', extra: true },
+    { id:'agent',   icon: IC.chat,     label: 'Ask AI',   cmd: '__agent',        rule: 'always', extra: true, title: 'Give the AI agent on the MCP channel a task about the selection' },
     { id:'settings', settingsBtn: true },
   ];
 
@@ -2670,6 +2685,7 @@ is-buffer/index.js:
   function saveProject() { post('save-project', { project }); }
   function isHidden(id) {
     if (project.show.includes(id)) return false;
+    if (id === 'agent' && !mcpEnabled) return true; // Ask AI makes sense only with MCP on
     if (project.hide.includes(id)) return true;
     return removedIds.includes(id);
   }
@@ -3044,6 +3060,7 @@ is-buffer/index.js:
       return;
     }
     if (t.cmd === '__styles') { renderActionMenu(STYLES_ACTIONS); return; }
+    if (t.cmd === '__agent') { renderAskAgent(); return; }
     if (t.cmd === '__custom') { lastBtn = btn; post('custom-fn', { fn: t.fn, script: t.script }); return; }
     lastBtn = btn;
     busyStart(btn, t.cmd);
@@ -3298,7 +3315,7 @@ is-buffer/index.js:
   const mcpConfirmQueue = [];
   // Agent functions (tools/booster-mcp.mjs): reading the toolbar is free; changing it needs
   // Edit and a click. booster_run_script is internal — only booster_run_function reaches it.
-  const BOOSTER_READ = new Set(['booster_hello', 'booster_functions']);
+  const BOOSTER_READ = new Set(['booster_hello', 'booster_functions', 'booster_get_tasks', 'booster_task_done']);
   const BOOSTER_CHANGE = new Set(['booster_save_function', 'booster_remove_function', 'booster_set_toolbar']);
   const RECIPE_OPS = ['move', 'pos', 'resize', 'opacity', 'rotate', 'corner', 'visible', 'lock', 'fill', 'stroke', 'rename', 'text', 'cmd'];
   const RECIPE_COMMANDS = ['get_node_info', 'create_rectangle', 'create_frame', 'create_text', 'set_fill_color', 'set_stroke_color',
@@ -3352,6 +3369,7 @@ is-buffer/index.js:
   }
   function mcpRun(payload) {
     mcpCommands.set(payload.id, payload.command);
+    mcpLogAdd(payload, 'running');
     mcpSetState('online', 'Running ' + payload.command + '…');
     post('execute-command', { id: payload.id, command: payload.command, params: payload.params, targetFileKey: payload.targetFileKey });
   }
@@ -3364,13 +3382,17 @@ is-buffer/index.js:
     mcpSendResponse(payload.id, result, null);
   }
   function mcpRefuse(payload, why) {
+    mcpLogAdd(payload, 'refused', why);
     mcpReply(payload.id, why);
     mcpSetState('online', 'Refused ' + payload.command);
   }
   // Every command from the socket passes here: the plugin, not the agent, decides what runs.
   function mcpGate(payload) {
     const command = String(payload.command);
-    if (BOOSTER_READ.has(command)) { mcpLocal(payload, command === 'booster_hello' ? boosterHello : boosterFunctions); return; }
+    if (BOOSTER_READ.has(command)) {
+      mcpLocal(payload, { booster_hello: boosterHello, booster_functions: boosterFunctions, booster_get_tasks: agentGetTasks, booster_task_done: agentTaskDone }[command]);
+      return;
+    }
     if (command === 'booster_run_script') { mcpRefuse(payload, 'booster_run_script is internal. Use booster_run_function with a saved function id.'); return; }
     if (MCP_READ.has(command)) { mcpRun(payload); return; }
     if (mcpMode !== 'edit') {
@@ -3417,9 +3439,10 @@ is-buffer/index.js:
       mcpConfirmActive = null;
       box.hidden = true;
       if (lastWinSize) post('resize', lastWinSize);
-      if (ok && payload.local) mcpLocal(payload, payload.local);
+      if (ok && payload.local) { mcpLogAdd(payload, 'running'); mcpLocal(payload, payload.local); }
       else if (ok) mcpRun(payload);
       else {
+        mcpLogAdd(payload, 'declined');
         mcpReply(payload.id, 'The person in Figma declined "' + payload.command + '" (or did not answer in 60 s).');
         mcpSetState('online', 'Declined ' + payload.command);
       }
@@ -3577,6 +3600,120 @@ is-buffer/index.js:
     mcpRun({ id: payload.id, command: 'booster_run_script', params: { script: fn.script }, targetFileKey: payload.targetFileKey });
   }
 
+  // ── Activity log: every command the agent sent, what happened, which layers ──
+  const mcpLogEntries = [];   // newest last, at most 200, this session only
+  function mcpNodeIds(v, out = new Set(), depth = 0) {
+    if (!v || typeof v !== 'object' || depth > 3 || out.size >= 50) return out;
+    for (const k of Object.keys(v)) {
+      const x = v[k];
+      if (/^(nodeId|id|parentId|targetNodeId)$/.test(k) && typeof x === 'string' && /^[\dI:;-]+$/.test(x)) out.add(x);
+      else if (/^(nodeIds|targetNodeIds)$/.test(k) && Array.isArray(x)) x.forEach(i => typeof i === 'string' && out.add(i));
+      else if (typeof x === 'object') mcpNodeIds(x, out, depth + 1);
+    }
+    return out;
+  }
+  function mcpLogAdd(payload, status, note) {
+    if (BOOSTER_READ.has(payload.command) || MCP_READ.has(payload.command)) return; // reading is not an action
+    const prev = mcpLogEntries.find(e => e.id === payload.id);
+    if (prev) { prev.status = status; if (note) prev.note = note; return; }
+    mcpLogEntries.push({ id: payload.id, time: new Date(), command: payload.command, status, note: note || '',
+      nodes: [...mcpNodeIds(payload.params)], agent: petDetected ? PET_AGENTS[petDetected.agent] : '' });
+    if (mcpLogEntries.length > 200) mcpLogEntries.shift();
+    mcpUpdatePanel();
+  }
+  function mcpLogDone(id, result, error) {
+    const e = mcpLogEntries.find(x => x.id === id);
+    if (!e) return;
+    e.status = error ? 'failed' : 'done';
+    if (error) e.note = String(error).slice(0, 200);
+    else for (const n of mcpNodeIds(result)) if (!e.nodes.includes(n) && e.nodes.length < 50) e.nodes.push(n);
+    if (document.body.classList.contains('mcp-log')) openMcpLog();
+  }
+  function openMcpLog() {
+    document.body.classList.remove('settings', 'mcp-row');
+    document.body.classList.add('faq', 'mcp-log');
+    const panel = document.getElementById('faq');
+    const time = (d) => d.toTimeString().slice(0, 8);
+    const rows = mcpLogEntries.slice().reverse().map((e, i) =>
+      `<div class="log-row" data-i="${mcpLogEntries.length - 1 - i}"><span class="log-time">${time(e.time)}</span>` +
+      `<span class="log-st ${e.status}">${e.status}</span><span class="log-cmd">${escapeHtml(e.command)}</span>` +
+      `<span class="log-n">${e.nodes.length ? e.nodes.length + ' layer' + (e.nodes.length > 1 ? 's' : '') : ''}</span>` +
+      `<span class="log-note" title="${escapeHtml(e.note)}">${escapeHtml(e.note)}</span></div>`).join('');
+    panel.innerHTML =
+      `<div class="faq-head"><button class="faq-back" id="log-back"><span class="btn-icon">${IC.chevronL}</span></button><span class="faq-title">Agent activity</span>` +
+      `<span class="log-hint">Click a row to select its layers · Cmd+Z undoes changes</span><button class="faq-back log-clear" id="log-clear" title="Clear the list">✕</button></div>` +
+      `<div class="log-body">${rows || '<div class="log-empty">Nothing yet. Commands the agent runs show up here.</div>'}</div>`;
+    panel.querySelector('#log-back').onclick = () => { document.body.classList.remove('faq', 'mcp-log'); openMcpPanel(); };
+    panel.querySelector('#log-clear').onclick = () => { mcpLogEntries.length = 0; openMcpLog(); };
+    panel.querySelectorAll('.log-row').forEach(r => {
+      r.onclick = () => { const e = mcpLogEntries[Number(r.dataset.i)]; if (e && e.nodes.length) post('focus-nodes', { ids: e.nodes }); };
+    });
+    post('resize', { width: 560, height: 360 });
+  }
+  function escapeHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+  // ── Tasks for the agent: written here, picked up with booster_wait_task / booster_get_tasks ──
+  const agentTasks = [];      // { id, text, status: queued | taken | done, created, file, selection, result }
+  let selectionBriefWaiter = null;
+  function requestSelectionBrief() {
+    return new Promise((resolve) => {
+      selectionBriefWaiter = resolve;
+      post('get-selection-brief');
+      setTimeout(() => { if (selectionBriefWaiter === resolve) { selectionBriefWaiter = null; resolve([]); } }, 2000);
+    });
+  }
+  function agentGetTasks(params) {
+    const queued = agentTasks.filter(t => t.status === 'queued');
+    if (params.take !== false) for (const t of queued) t.status = 'taken';
+    if (queued.length && params.take !== false) { petReact(); post('notify', { text: (mcpAgentName() === 'The agent' ? 'Agent' : mcpAgentName()) + ' took the task' }); }
+    return { tasks: queued.map(({ id, text, created, file, selection }) => ({ id, text, created, file, selection })) };
+  }
+  function agentTaskDone(params) {
+    const t = agentTasks.find(x => x.id === params.id);
+    if (!t) throw new Error('No task with id "' + params.id + '"');
+    t.status = 'done';
+    t.result = String(params.summary || '').slice(0, 500);
+    if (clawdWrap()) petTempThen('pet', 2800);
+    post('notify', { text: 'Done: ' + (t.result || t.text).slice(0, 110) });
+    return { ok: true };
+  }
+  function renderAskAgent() {
+    const bar = document.getElementById('bar');
+    bar.innerHTML = '';
+    document.body.classList.add('lang');
+    const online = mcpConnected;
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 1000;
+    inp.placeholder = online ? 'Task for the agent about the selection — Enter to send' : 'MCP is not connected — Settings → MCP';
+    inp.disabled = !online;
+    inp.style.cssText = 'width:320px;min-width:0;margin:7px 0 7px 4px;padding:0 10px;height:36px;border:none;border-radius:6px;' +
+      'background:var(--btn);color:var(--txt);font:inherit;font-size:12px;outline:none';
+    const send = document.createElement('button');
+    send.className = 'tool-btn primary';
+    send.disabled = !online;
+    send.innerHTML = `<span class="btn-icon">${IC.chat}</span><span class="btn-label">Send</span>`;
+    send.onclick = async () => {
+      const text = inp.value.trim();
+      if (!text) { inp.focus(); return; }
+      send.disabled = true;
+      const selection = await requestSelectionBrief();
+      agentTasks.push({ id: 'task-' + Date.now().toString(36), text, status: 'queued', created: new Date().toISOString(), file: mcpFileName || null, selection });
+      post('notify', { text: 'Task queued — the agent picks it up with booster_wait_task' });
+      buildToolbar(); applyEnable(); fitSize();
+    };
+    inp.onkeydown = (e) => { if (e.key === 'Enter') send.onclick(); if (e.key === 'Escape') back.onclick(); };
+    const queued = agentTasks.filter(t => t.status !== 'done').length;
+    const back = document.createElement('button');
+    back.className = 'tool-btn';
+    back.title = queued ? queued + ' task(s) waiting for the agent' : 'Back';
+    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span><span class="btn-label">${queued ? queued + ' open' : 'Back'}</span>`;
+    back.onclick = () => { buildToolbar(); applyEnable(); fitSize(); };
+    bar.appendChild(inp); bar.appendChild(send); bar.appendChild(back);
+    fitSize();
+    if (online) inp.focus();
+  }
+
   function mcpSetState(state, text) {
     mcpState = state;
     mcpStatus = text;
@@ -3612,6 +3749,8 @@ is-buffer/index.js:
       access.title = (edit ? 'The agent can change this file. Deleting and bulk rewrites ask you first.'
         : 'The agent can only read this file. Changes are refused.') + ' Click to switch.';
     }
+    const log = document.getElementById('mcp-log');
+    if (log) log.querySelector('.btn-label').textContent = mcpLogEntries.length ? 'Log · ' + mcpLogEntries.length : 'Log';
     const pet = document.getElementById('mcp-pet');
     if (pet) {
       const agent = petAgent();
@@ -3675,6 +3814,7 @@ is-buffer/index.js:
       petChoice = order[(order.indexOf(petChoice) + 1) % order.length];
       mcpSave(); mcpUpdatePanel();
     });
+    tile('', 'mcp-log', `<span class="btn-icon">${IC.list}</span>`, 'Log', () => openMcpLog()).title = 'What the agent did in this session';
     tile('', 'mcp-copy-config', `<span class="btn-icon">${IC.code}</span>`, 'Config', (e) => mcpCopy(mcpConfigText(), e.currentTarget))
       .title = 'Copy the MCP config (both servers). Replace /path/to/figma-booster with this plugin folder.';
     tile('', 'mcp-help', `<span class="btn-icon">${IC.help}</span>`, 'Help', () => {
@@ -3749,6 +3889,7 @@ is-buffer/index.js:
   function mcpSendResponse(id, result, error) {
     if (!mcpSocket || mcpSocket.readyState !== WebSocket.OPEN) return;
     mcpSocket.send(JSON.stringify({ id, type: 'message', channel: mcpChannel, message: error ? { id, error, result: {} } : { id, result } }));
+    mcpLogDone(id, result, error);
     const command = mcpCommands.get(id) || 'command';
     mcpCommands.delete(id);
     mcpSetState(error ? 'error' : 'online', error ? 'Connected — ' + command + ' failed' : 'Connected — ' + command + ' completed');
@@ -4438,6 +4579,7 @@ is-buffer/index.js:
       if (!msg.working) busySet('status', false);
     }
     if (msg.type === 'ui-flags') uiFlags = msg.flags || {};
+    if (msg.type === 'selection-brief' && selectionBriefWaiter) { const w = selectionBriefWaiter; selectionBriefWaiter = null; w(msg.nodes || []); }
     if (msg.type === 'project') {
       project = cleanProject(msg.project);
       if (!['settings', 'faq', 'create', 'lang', 'edit'].some(c => document.body.classList.contains(c))) { buildToolbar(); applyEnable(); fitSize(); }
@@ -4457,6 +4599,7 @@ is-buffer/index.js:
       mcpUpdatePanel();
       if (mcpEnabled) connectMcp();
       else if (mcpSocket) disconnectMcp();
+      boosterRefreshToolbar(); // Ask AI follows MCP on / off
     }
     if (msg.type === 'mcp-context') {
       mcpFileKey = msg.fileKey || '';
