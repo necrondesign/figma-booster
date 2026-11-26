@@ -7101,6 +7101,26 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             );
             break;
           }
+          // The project set: toolbar functions and shown / hidden buttons stored in this Figma file.
+          case "get-project": {
+            let project = null;
+            try {
+              project = JSON.parse(figma.root.getPluginData("boosterProject") || "null");
+            } catch (_e) {
+              project = null;
+            }
+            figma.ui.postMessage({ type: "project", project });
+            break;
+          }
+          case "save-project": {
+            const raw = JSON.stringify(msg.project || {});
+            if (raw.length > 1e5) {
+              sendStatus("This file's function set is over 100 KB \u2014 not saved", "error");
+              break;
+            }
+            figma.root.setPluginData("boosterProject", raw);
+            break;
+          }
           case "get-ui-flags":
             figma.ui.postMessage({ type: "ui-flags", flags: await figma.clientStorage.getAsync("uiFlags") || {} });
             break;

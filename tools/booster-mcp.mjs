@@ -132,6 +132,7 @@ server.tool('booster_save_function',
     name: z.string().min(1).max(16).describe('Button label, up to 16 characters'),
     icon: z.string().optional().describe('Icon name from booster_list_functions; default "code"'),
     description: z.string().max(200).optional().describe('What the button does, shown as its tooltip'),
+    scope: z.enum(['project', 'personal']).optional().describe('"project" (default): saved in this Figma file for everyone; "personal": only for this person'),
     recipe: z.object({
       target: z.enum(['selection', 'children', 'descendants']).optional(),
       where: z.object({ type: z.union([z.string(), z.array(z.string())]).optional(), name: z.string().optional() }).optional(),
@@ -145,7 +146,11 @@ server.tool('booster_remove_function', 'Remove a function added by an agent or a
 
 server.tool('booster_set_toolbar',
   'Show or hide toolbar buttons for this project, e.g. show the hidden built-ins "540", "dev", "zero", "greed" (Grid). The person in Figma confirms.',
-  { show: z.array(z.string()).optional(), hide: z.array(z.string()).optional() },
+  {
+    show: z.array(z.string()).optional(),
+    hide: z.array(z.string()).optional(),
+    scope: z.enum(['project', 'personal']).optional().describe('"project" (default): for this Figma file; "personal": only for this person'),
+  },
   wrap(async (args) => command('booster_set_toolbar', args)));
 
 server.tool('booster_run_function', 'Run a toolbar function on the current selection in Figma (Access must be Edit).',

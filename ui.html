@@ -2662,16 +2662,38 @@ is-buffer/index.js:
   // это спрятало бы и то, что человек сам когда-то достал из настроек.
   const HIDDEN_SEED = 1;
   const NEW_HIDDEN = ['radius'];
-  let customTools = [];   // [{ id, name, icon (IC key), fn }]
+  let customTools = [];   // [{ id, name, icon (IC key), fn }] — personal, clientStorage
+  // The project set lives in the Figma file (pluginData), so every file opens with its own
+  // toolbar and everyone with the plugin gets the same buttons: functions plus built-ins the
+  // project shows or hides (these win over the personal hidden list).
+  let project = { functions: [], show: [], hide: [] };
+  function saveProject() { post('save-project', { project }); }
+  function isHidden(id) {
+    if (project.show.includes(id)) return false;
+    if (project.hide.includes(id)) return true;
+    return removedIds.includes(id);
+  }
+  function allFunctions() {
+    const own = new Set(customTools.map(c => c.id));
+    return customTools.map(c => ({ ...c, scope: 'personal' }))
+      .concat(project.functions.filter(f => !own.has(f.id)).map(f => ({ ...f, scope: 'project' })));
+  }
+  function cleanProject(raw) {
+    const out = { functions: [], show: [], hide: [] };
+    if (!raw || typeof raw !== 'object') return out;
+    if (Array.isArray(raw.functions)) out.functions = raw.functions.filter(f => f && typeof f.id === 'string' && typeof f.name === 'string' && f.script && Array.isArray(f.script.ops)).slice(0, 100);
+    for (const k of ['show', 'hide']) if (Array.isArray(raw[k])) out[k] = raw[k].filter(x => typeof x === 'string').slice(0, 100);
+    return out;
+  }
   let removedIds = DEFAULT_HIDDEN.slice(); // ids of hidden built-in tools (seeded with defaults)
   let savedOrder = null;  // persisted order of tool ids (settings excluded)
 
   // Built-in tools + custom tools, ordered, with settings always last
   function composeTools() {
     const settingsDef = TOOLS.find(t => t.settingsBtn);
-    const customDefs = customTools.map(c => ({
+    const customDefs = allFunctions().map(c => ({
       id: c.id, icon: IC[c.icon] || IC.frame, label: c.name,
-      title: c.description ? c.name + ' — ' + c.description : c.name,
+      title: (c.scope === 'project' ? 'This file · ' : '') + (c.description ? c.name + ' — ' + c.description : c.name),
       cmd: '__custom', fn: c.fn, script: c.script, custom: true, rule: 'any', extra: true
     }));
     let list = TOOLS.filter(t => !t.settingsBtn).concat(customDefs);
@@ -2703,7 +2725,11 @@ is-buffer/index.js:
     if (customTools.some(c => c.id === id)) {
       customTools = customTools.filter(c => c.id !== id);
       post('save-custom', { custom: customTools });
+    } else if (project.functions.some(f => f.id === id)) {
+      project.functions = project.functions.filter(f => f.id !== id);
+      saveProject();
     } else {
+      if (project.show.includes(id)) { project.show = project.show.filter(x => x !== id); saveProject(); }
       if (!removedIds.includes(id)) removedIds.push(id);
       post('save-removed', { removed: removedIds });
     }
@@ -2883,7 +2909,7 @@ is-buffer/index.js:
     let shown = 0;
     for (const t of composeTools()) {
       // Hidden (deleted) built-in tools are skipped; restored on reset
-      if (!t.settingsBtn && removedIds.includes(t.id)) continue;
+      if (!t.settingsBtn && isHidden(t.id)) continue;
       // Collapsed view shows only the first 3 reorderable tools; settings/faq/pos hidden
       let isExtra;
       if (t.settingsBtn || t.faqBtn || t.posBtn) isExtra = true;
@@ -3430,10 +3456,10 @@ is-buffer/index.js:
     return { plugin: 'Figma Booster', file: mcpFileName || null, access: mcpMode, pet: PET_AGENTS[petAgent()] };
   }
   function boosterToolbar() {
-    const list = [{ id: 'claude', label: 'Pet', visible: !removedIds.includes('claude') }];
+    const list = [{ id: 'claude', label: 'Pet', visible: !isHidden('claude') }];
     for (const t of TOOLS) {
       if (!t.id || t.settingsBtn) continue;
-      list.push({ id: t.id, label: t.label || (t.id === 'expand' ? 'Copy ← / →' : t.id), visible: !removedIds.includes(t.id) });
+      list.push({ id: t.id, label: t.label || (t.id === 'expand' ? 'Copy ← / →' : t.id), visible: !isHidden(t.id) });
     }
     return list;
   }
@@ -3441,7 +3467,8 @@ is-buffer/index.js:
     return {
       access: mcpMode,
       toolbar: boosterToolbar(),
-      functions: customTools.map(c => ({ id: c.id, name: c.name, icon: c.icon, description: c.description || '', by: c.by || 'person', recipe: c.script })),
+      functions: allFunctions().map(c => ({ id: c.id, name: c.name, icon: c.icon, description: c.description || '', by: c.by || 'person', scope: c.scope, recipe: c.script })),
+      project: { file: mcpFileName || null, show: project.show, hide: project.hide },
       icons: Object.keys(IC).filter(k => typeof IC[k] === 'string'),
       recipeOps: RECIPE_OPS,
       commands: RECIPE_COMMANDS,
@@ -3482,30 +3509,37 @@ is-buffer/index.js:
       const name = String(p.name || '').trim();
       if (!name || name.length > 16) throw new Error('name: 1–16 characters');
       const recipe = boosterCheckRecipe(p.recipe);
-      const existing = p.id ? customTools.find(c => c.id === p.id) : null;
+      const all = allFunctions();
+      const existing = p.id ? all.find(c => c.id === p.id) : null;
       if (p.id && !existing) throw new Error('No function with id "' + p.id + '". Omit id to add a new one.');
+      const scope = existing ? existing.scope : (p.scope === 'personal' ? 'personal' : 'project');
       const icon = IC[p.icon] && typeof IC[p.icon] === 'string' ? p.icon : 'code';
       const description = String(p.description || '').slice(0, 200);
       return {
-        ask: { title: who + ' wants to ' + (existing ? 'change the button “' + existing.name + '”' : 'add the button “' + name + '”'), text: boosterSteps(recipe) },
+        ask: { title: who + ' wants to ' + (existing ? 'change the button “' + existing.name + '”' : 'add the button “' + name + '”') +
+          (scope === 'project' ? ' to this file' : ' for you only'), text: boosterSteps(recipe) },
         apply: () => {
-          const fn = { id: existing ? existing.id : 'agent-' + Date.now(), name, icon, fn: '__script', script: recipe, description, by: agentId };
-          if (existing) customTools = customTools.map(c => c.id === existing.id ? fn : c);
-          else customTools.push(fn);
-          post('save-custom', { custom: customTools });
+          const fn = { id: existing ? existing.id : 'agent-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7), name, icon, fn: '__script', script: recipe, description, by: agentId };
+          if (scope === 'project') {
+            project.functions = existing ? project.functions.map(c => c.id === existing.id ? fn : c) : project.functions.concat(fn);
+            saveProject();
+          } else {
+            customTools = existing ? customTools.map(c => c.id === existing.id ? fn : c) : customTools.concat(fn);
+            post('save-custom', { custom: customTools });
+          }
           boosterRefreshToolbar();
-          return { saved: true, id: fn.id, name };
+          return { saved: true, id: fn.id, name, scope };
         },
       };
     }
     if (payload.command === 'booster_remove_function') {
-      const fn = customTools.find(c => c.id === p.id);
+      const fn = allFunctions().find(c => c.id === p.id);
       if (!fn) throw new Error('No function with id "' + p.id + '". Built-in buttons are hidden with booster_set_toolbar.');
       return {
-        ask: { title: who + ' wants to remove the button “' + fn.name + '”', text: boosterSteps(boosterCheckRecipe(fn.script)) },
+        ask: { title: who + ' wants to remove the button “' + fn.name + '”' + (fn.scope === 'project' ? ' from this file' : ''), text: boosterSteps(boosterCheckRecipe(fn.script)) },
         apply: () => {
-          customTools = customTools.filter(c => c.id !== fn.id);
-          post('save-custom', { custom: customTools });
+          if (fn.scope === 'project') { project.functions = project.functions.filter(c => c.id !== fn.id); saveProject(); }
+          else { customTools = customTools.filter(c => c.id !== fn.id); post('save-custom', { custom: customTools }); }
           boosterRefreshToolbar();
           return { removed: true, id: fn.id };
         },
@@ -3518,12 +3552,19 @@ is-buffer/index.js:
     if (unknown.length) throw new Error('Unknown toolbar ids: ' + unknown.join(', ') + '. See booster_list_functions → toolbar.');
     if (!show.length && !hide.length) throw new Error('Nothing to change: pass show and/or hide');
     const label = (ids) => ids.map(id => known.get(id)).join(', ');
+    const personal = p.scope === 'personal';
     return {
-      ask: { title: who + ' wants to change the toolbar', text: [show.length ? 'Show: ' + label(show) : '', hide.length ? 'Hide: ' + label(hide) : ''].filter(Boolean).join(' · ') },
+      ask: { title: who + ' wants to change the toolbar' + (personal ? ' for you' : ' of this file'), text: [show.length ? 'Show: ' + label(show) : '', hide.length ? 'Hide: ' + label(hide) : ''].filter(Boolean).join(' · ') },
       apply: () => {
-        removedIds = removedIds.filter(id => !show.includes(id));
-        for (const id of hide) if (!removedIds.includes(id)) removedIds.push(id);
-        post('save-removed', { removed: removedIds });
+        if (personal) {
+          removedIds = removedIds.filter(id => !show.includes(id));
+          for (const id of hide) if (!removedIds.includes(id)) removedIds.push(id);
+          post('save-removed', { removed: removedIds });
+        } else {
+          project.show = project.show.filter(id => !hide.includes(id)).concat(show.filter(id => !project.show.includes(id)));
+          project.hide = project.hide.filter(id => !show.includes(id)).concat(hide.filter(id => !project.hide.includes(id)));
+          saveProject();
+        }
         boosterRefreshToolbar();
         return { toolbar: boosterToolbar() };
       },
@@ -3531,7 +3572,7 @@ is-buffer/index.js:
   }
   function boosterRun(payload) {
     const p = payload.params || {};
-    const fn = customTools.find(c => c.id === p.id);
+    const fn = allFunctions().find(c => c.id === p.id);
     if (!fn) { mcpRefuse(payload, 'No function with id "' + p.id + '". See booster_list_functions.'); return; }
     mcpRun({ id: payload.id, command: 'booster_run_script', params: { script: fn.script }, targetFileKey: payload.targetFileKey });
   }
@@ -3719,14 +3760,16 @@ is-buffer/index.js:
   function openCreate() {
     document.body.classList.remove('settings');
     document.body.classList.add('create');
-    let nbName = '', pickedRemoved = null, pickedCode = false;
+    let nbName = '', pickedRemoved = null, pickedCode = false, pickedImport = false;
 
     const c = document.getElementById('create');
     c.innerHTML =
       `<div class="faq-head"><button class="faq-back" id="cr-back"><span class="btn-icon">${IC.chevronL}</span></button><span class="faq-title">Functions</span></div>` +
       `<div class="cr-body">` +
         `<div class="cr-field" id="cr-restore-field" style="display:none"><div class="cr-label">Add back removed</div><div class="cr-restore" id="cr-restore"></div></div>` +
-        `<div class="cr-field"><div class="cr-label">New</div><div class="cr-restore"><button class="tool-btn" id="cr-code-opt"><span class="btn-icon">${IC.code}</span><span class="btn-label">Code</span></button></div></div>` +
+        `<div class="cr-field"><div class="cr-label">New</div><div class="cr-restore"><button class="tool-btn" id="cr-code-opt"><span class="btn-icon">${IC.code}</span><span class="btn-label">Code</span></button>` +
+          `<button class="tool-btn" id="cr-export" title="Copy all functions and this file’s toolbar set as JSON"><span class="btn-icon">${IC.copy}</span><span class="btn-label">Export</span></button>` +
+          `<button class="tool-btn" id="cr-import-opt" title="Paste an exported set to add it to this file for everyone"><span class="btn-icon">${IC.plus}</span><span class="btn-label">Import</span></button></div></div>` +
         `<div class="cr-field" id="cr-name-field" style="display:none"><div class="cr-label">Name</div><input id="cr-name" class="cr-input" type="text" placeholder="My button" maxlength="16"></div>` +
         `<div class="cr-field" id="cr-script-field" style="display:none"><div class="cr-label">Script (JSON)</div>` +
           `<textarea id="cr-script" class="cr-area" spellcheck="false" placeholder='{ "ops": [\n  {"op":"resize","w":1080,"h":1080},\n  {"op":"fill","color":"#1E1E1E"},\n  {"op":"rename","name":"Cover {i}"}\n] }'></textarea>` +
@@ -3757,7 +3800,26 @@ is-buffer/index.js:
       [...body.children].filter(k => k.style.display !== 'none').forEach((k, i) => { inner += k.offsetHeight + (i ? 16 : 0); });
       post('resize', { width: 560, height: Math.min(head + foot + inner, 500) });
     }
-    function validate() { createBtn.disabled = !(pickedRemoved || (pickedCode && nbName && parseScript())); }
+    function parseSet() {
+      try { const o = JSON.parse((scriptArea.value || '').trim()); return o && (Array.isArray(o.functions) || Array.isArray(o.show) || Array.isArray(o.hide)) ? cleanProject(o) : null; }
+      catch (_e) { return null; }
+    }
+    function validate() {
+      createBtn.disabled = !(pickedRemoved || (pickedCode && nbName && parseScript()) || (pickedImport && parseSet()));
+      createBtn.textContent = pickedImport ? 'Import to this file' : pickedRemoved ? 'Add back' : 'Add function';
+    }
+    c.querySelector('#cr-export').onclick = (e) => {
+      const set = { booster: 1, functions: allFunctions().map(({ scope, ...f }) => f), show: project.show, hide: project.hide };
+      mcpCopy(JSON.stringify(set, null, 2), e.currentTarget);
+    };
+    c.querySelector('#cr-import-opt').onclick = () => {
+      pickedImport = !pickedImport; pickedCode = false; pickedRemoved = null;
+      codeOpt.classList.remove('sel'); [...restoreBox.children].forEach(x => x.classList.remove('sel'));
+      c.querySelector('#cr-import-opt').classList.toggle('sel', pickedImport);
+      nameField.style.display = 'none'; scriptField.style.display = pickedImport ? 'flex' : 'none';
+      hint.className = 'cr-hint'; hint.textContent = pickedImport ? 'Paste a set copied with Export. Functions and shown / hidden buttons are added to this file.' : '';
+      sizePanel(); validate();
+    };
 
     // ── Removed buttons: re-add from here ──
     const restoreField = c.querySelector('#cr-restore-field');
@@ -3772,7 +3834,7 @@ is-buffer/index.js:
     }
     function renderRestore() {
       restoreBox.innerHTML = '';
-      const ids = removedIds.slice();
+      const ids = [{ id: 'claude' }].concat(TOOLS).map(t => t.id).filter(id => id && id !== 'settings' && isHidden(id));
       if (!ids.length) { restoreField.style.display = 'none'; return; }
       restoreField.style.display = 'flex';
       for (const id of ids) {
@@ -3797,7 +3859,8 @@ is-buffer/index.js:
 
     // Code (JSON) button → reveal the name + script fields
     codeOpt.onclick = () => {
-      pickedCode = !pickedCode;
+      pickedCode = !pickedCode; pickedImport = false;
+      c.querySelector('#cr-import-opt').classList.remove('sel');
       codeOpt.classList.toggle('sel', pickedCode);
       if (pickedCode) { pickedRemoved = null; [...restoreBox.children].forEach(x => x.classList.remove('sel')); }
       showCodeFields(pickedCode);
@@ -3822,9 +3885,22 @@ is-buffer/index.js:
     c.querySelector('#cr-back').onclick = () => closeCreate(true);
     createBtn.onclick = () => {
       if (createBtn.disabled) return;
+      if (pickedImport) {
+        const set = parseSet();
+        if (!set) return;
+        const known = new Set(project.functions.map(f => f.id));
+        project.functions = project.functions.concat(set.functions.filter(f => !known.has(f.id)).map(f => ({ ...f, fn: '__script' })));
+        project.show = [...new Set(project.show.concat(set.show))].filter(id => !set.hide.includes(id));
+        project.hide = [...new Set(project.hide.concat(set.hide))].filter(id => !set.show.includes(id));
+        saveProject();
+        post('notify', { text: 'Imported ' + set.functions.length + ' function(s) to this file' });
+        openCreate();
+        return;
+      }
       if (pickedRemoved) {
         removedIds = removedIds.filter(x => x !== pickedRemoved);
         post('save-removed', { removed: removedIds });
+        if (project.hide.includes(pickedRemoved)) { project.hide = project.hide.filter(x => x !== pickedRemoved); saveProject(); }
         post('notify', { text: 'Added to toolbar' });
         openCreate(); // stay in Functions — re-render fresh so you can add more
         return;
@@ -4362,6 +4438,10 @@ is-buffer/index.js:
       if (!msg.working) busySet('status', false);
     }
     if (msg.type === 'ui-flags') uiFlags = msg.flags || {};
+    if (msg.type === 'project') {
+      project = cleanProject(msg.project);
+      if (!['settings', 'faq', 'create', 'lang', 'edit'].some(c => document.body.classList.contains(c))) { buildToolbar(); applyEnable(); fitSize(); }
+    }
     if (msg.type === 'figma-token') {
       hasFigmaToken = !!msg.has;
     }
@@ -4473,6 +4553,7 @@ is-buffer/index.js:
   post('get-figma-token');
   post('get-mcp-settings');
   post('get-ui-flags');
+  post('get-project');
 </script>
 </body>
 </html>
