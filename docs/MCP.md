@@ -76,7 +76,7 @@ For local development, the same server is installed in this repository and can b
 ### 3. Connect the plugin
 
 1. Import `manifest.json` again if Figma was already using an older version; the manifest now allows `ws://localhost:3055`.
-2. Run Figma Booster and open **Settings → MCP**. The panel is one row in place of the toolbar: status, channel, New channel, Access, Pet, Config, Help.
+2. Run Figma Booster and open **Settings → MCP**. The panel is one row in place of the toolbar: status, channel, New channel, Access, Log, Config, Help.
 3. Click the status tile (**Connect**).
 4. A green dot means the plugin is connected to the local relay on port **3055** (the port and the full status are in the tile's tooltip).
 5. Click **Copy channel** and ask the agent:
@@ -107,7 +107,7 @@ Create a 400 × 300 frame named MCP Test at x=0, y=0.
 
 ## Which agent is working
 
-The toolbar pet follows the agent on the channel; the **Pet** tile can fix it to one pet instead. The agent is recognised, strongest signal first:
+The toolbar pet follows the agent on the channel; **Settings → Pet** can fix it to one pet instead. The agent is recognised, strongest signal first:
 
 1. `FIGMA_BOOSTER_AGENT` in the MCP server's environment;
 2. the model endpoint the agent runs on: Claude Code with `ANTHROPIC_BASE_URL` pointing at DeepSeek counts as DeepSeek; Moonshot/Kimi, Qwen/DashScope and OpenAI endpoints and model names likewise;
@@ -157,7 +157,7 @@ The plugin checks the recipe before it asks you; the prompt shows the button nam
 - **Port already in use** — stop the other Cursor/Figma relay on port 3055. The plugin and MCP server use the standard port 3055 for compatibility.
 - **Commands stop after closing the plugin** — expected: reopen Figma Booster and keep it running.
 - **"read-only mode: … was refused"** — Access is Read only. Switch it to Edit in Settings → MCP.
-- **The pet does not change** — the agent was not recognised (Cursor, or a client that hides its environment). Set `FIGMA_BOOSTER_AGENT` in the MCP config or pick the pet on the Pet tile. A tile marked `*` means that agent's pet is not installed yet (see `pets/README.md`).
+- **The pet does not change** — the agent was not recognised (Cursor, or a client that hides its environment). Set `FIGMA_BOOSTER_AGENT` in the MCP config or pick the pet in **Settings → Pet**.
 - **Relay prints "Rejected a connection from origin …"** — a browser page tried to connect. If it is your own tool, allow it: `MCP_ALLOWED_ORIGINS="https://your.origin" npm run mcp:socket`. If the plugin itself is rejected, the log shows its origin: add that one.
 
 ## Security

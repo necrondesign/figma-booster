@@ -153,7 +153,8 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 
 - **Collapsible toolbar** with dynamic width.
 - **Settings:** Position (5 zones) · Theme (light / dark) · Reorder · Functions ·
-  Token · MCP · FAQ · Reset.
+  Pet · Token · MCP · FAQ · Reset. **Pet** picks the toolbar pet, or Auto to
+  follow the AI agent connected over MCP.
 - **Functions panel:** re‑add hidden tools or create Code (JSON) buttons; it
   stays open after adding so you can add several in a row.
 - **Reorder mode:** drag to reorder; a ✕ badge on each button removes it (removed
@@ -166,7 +167,7 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 **Settings → MCP** connects Figma Booster to Claude Code, Codex, Kimi Code, Qwen
 Code, Cursor or another MCP client through the Cursor Talk to Figma protocol. The
 panel is one row in place of the toolbar (the window keeps its height): connection
-state, channel, Access, Pet, Config, Help. The integration includes 43 commands for
+state, channel, Access, Log, Config, Help. The integration includes 43 commands for
 reading and editing the open file. By default the agent can only **read**; switch
 Access to **Edit** to let it change the file. Deleting and bulk rewrites still wait
 for **Allow** in the plugin window. The relay refuses connections from web pages.

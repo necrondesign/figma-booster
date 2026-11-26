@@ -237,6 +237,11 @@
   .log-st { font-weight:600; }
   .log-st.done { color:#24a148; } .log-st.failed, .log-st.refused { color:#e03e1a; } .log-st.declined { color:#e5a000; } .log-st.running { color:var(--label); }
   .log-empty { padding:24px; color:var(--label); font-size:12px; }
+  /* Settings → Pet picker */
+  .pet-pick { align-items:center; padding:3px 0 5px; }
+  .pet-pick .btn-label { max-width:60px; }
+  .pet-prev { width:34px; height:30px; display:block; }
+  .pet-prev svg { width:100%; height:100%; overflow:visible; display:block; }
   /* Pets from a sprite sheet (Codex pet format: one row per state) */
   .pet-sheet { background-repeat:no-repeat; animation:pet-sheet var(--pet-dur) steps(var(--pet-n)) infinite; }
   .pet-sheet.pixel { image-rendering:pixelated; }
@@ -3139,6 +3144,7 @@ is-buffer/index.js:
       { icon: IC.plus, label: 'Functions', onclick: () => { openCreate(); } },
       { icon: lightTheme ? IC.moon : IC.sun, label: 'Theme', onclick: () => { toggleTheme(); openSettings(); } },
       { icon: IC.sliders, label: 'Reorder', onclick: () => { toggleEdit(null); closeSettings(); } },
+      { icon: IC.crab, label: 'Pet', onclick: () => { openPetPicker(); } },
       { icon: IC.key, label: 'Token', onclick: () => { openTokenDialog(); } },
       { icon: IC.code, label: 'MCP', onclick: () => { openMcpPanel(); } },
       { icon: IC.help, label: 'FAQ', onclick: () => { openFaq(); } },
@@ -3212,6 +3218,36 @@ is-buffer/index.js:
     inp.focus();
   }
 
+  // Settings → Pet: Auto follows the AI agent on the MCP channel; the others fix one pet.
+  function petPreview(agent) {
+    if (agent !== 'claude' && PET_SVGS[agent]) return PET_SVGS[agent].idle[0];
+    const tpl = document.getElementById('clawd-idle-living');
+    return tpl ? tpl.innerHTML : '';
+  }
+  function openPetPicker() {
+    document.body.classList.add('settings');
+    const bar = document.getElementById('bar');
+    bar.innerHTML = '';
+    const autoAgent = petDetected && PET_AGENTS[petDetected.agent] ? petDetected.agent : 'claude';
+    for (const id of ['auto'].concat(PET_IDS)) {
+      const b = document.createElement('button');
+      b.className = 'tool-btn pet-pick' + (petChoice === id ? ' sel' : '');
+      b.title = id === 'auto'
+        ? 'Follow the AI agent on the MCP channel — now ' + PET_AGENTS[autoAgent]
+        : PET_AGENTS[id] + (id === 'claude' ? '' : ' (' + { deepseek: 'DeepSeek', kimi: 'Kimi Code', qwen: 'Qwen Code', chatgpt: 'ChatGPT / Codex' }[id] + ')');
+      b.innerHTML = `<span class="pet-prev">${petPreview(id === 'auto' ? autoAgent : id)}</span><span class="btn-label">${id === 'auto' ? 'Auto' : PET_AGENTS[id]}</span>`;
+      b.onclick = () => { petChoice = id; mcpSave(); openPetPicker(); };
+      bar.appendChild(b);
+    }
+    const back = document.createElement('button');
+    back.className = 'tool-btn';
+    back.title = 'Back';
+    back.innerHTML = `<span class="btn-icon">${IC.chevronL}</span>`;
+    back.onclick = () => { petAfterSettings = false; openSettings(); };
+    bar.appendChild(back);
+    fitSize();
+  }
+
   function openResetDialog() {
     document.body.classList.add('settings');
     const bar = document.getElementById('bar');
@@ -3267,7 +3303,7 @@ is-buffer/index.js:
     { name:'Pick', icon:IC.pick, desc:'Remembers the selected component (or an instance’s main component) as the target for Attach and Swap all. Stored until you pick another or reset.' },
     { name:'Attach', icon:IC.link, desc:'Turns the selected objects into instances of the picked target, keeping overrides. Existing instances are swapped in place; frames/groups become fresh instances. Pick a target first.' },
     { name:'Swap all', icon:IC.swap2, desc:'Replaces every instance of the selected source component (or the selected instance’s component) across the whole file with the picked target — like Find & Replace for components. Pick the target first, then select the source.' },
-    { name:'MCP', icon:IC.code, desc:'Settings → MCP connects an AI agent (Claude Code, Codex, Kimi Code, Qwen Code, Cursor…) to this file through a local bridge. <b>1.</b> In the plugin folder run <b>npm run mcp:socket</b> and keep it open. <b>2.</b> Press <b>Config</b>, paste it into the agent’s MCP settings (replace /path/to/figma-booster with the real folder) and restart the agent. <b>3.</b> Press the status tile to connect, then <b>Copy channel</b> and tell the agent: “Join Figma channel &lt;channel&gt;”. <b>Access</b> is Read only by default; switch to Edit to let the agent change the file — deleting and bulk rewrites still wait for Allow. <b>New channel</b> cuts off everyone who knew the old one. The pet tile follows the agent on the channel (Auto) or stays on the pet you pick.' },
+    { name:'MCP', icon:IC.code, desc:'Settings → MCP connects an AI agent (Claude Code, Codex, Kimi Code, Qwen Code, Cursor…) to this file through a local bridge. <b>1.</b> In the plugin folder run <b>npm run mcp:socket</b> and keep it open. <b>2.</b> Press <b>Config</b>, paste it into the agent’s MCP settings (replace /path/to/figma-booster with the real folder) and restart the agent. <b>3.</b> Press the status tile to connect, then <b>Copy channel</b> and tell the agent: “Join Figma channel &lt;channel&gt;”. <b>Access</b> is Read only by default; switch to Edit to let the agent change the file — deleting and bulk rewrites still wait for Allow. <b>New channel</b> cuts off everyone who knew the old one. The toolbar pet follows the agent on the channel; Settings → Pet can fix one instead.' },
     { name:'Ask AI', icon:IC.chat, desc:'Shown while MCP is on. Write a task about the selected layers and press Enter: it waits in the plugin until the agent picks it up with booster_wait_task (tell the agent once to wait for your tasks in Figma). The pet reacts when the agent takes the task and when it is done, and the summary appears as a notification. Settings → MCP → Log shows every change the agent made; click a row to select those layers, Cmd+Z undoes.' },
     { name:'Fill ▸', icon:IC.dice, desc:'Fills the selected visible, unlocked text layers with sample content made in the plugin, no network: names, numbers, prices, dates, e-mails or filler text of about the same length. Russian when the original text is in Cyrillic, otherwise English. Fonts, sizes and colours of each text are kept. Hidden by default — add it in Settings → Functions.' },
     { name:'Agent functions', icon:IC.wand, desc:'With the Booster MCP server (tools/booster-mcp.mjs) an agent can build toolbar buttons for this project: it writes a JSON recipe (resize, fill, rename… and any of the 43 MCP commands through the <b>cmd</b> step) and asks to add it. You see the button name and its steps and press Allow; nothing changes without that. The agent can also show the hidden built-ins a project needs (540px, Dev, Zero, Grid…) and run a function on the selection. By default the set is saved in this Figma file, so everyone who opens it gets the same toolbar; Functions → Export / Import moves a set between files. Remove a function in Reorder mode with its ✕.' },
@@ -3827,11 +3863,6 @@ is-buffer/index.js:
     tile('', 'mcp-new-channel', `<span class="btn-icon">${IC.swap2}</span>`, 'New channel', () => mcpRotateChannel())
       .title = 'Make a new channel: everyone who knew the old one is cut off, the agent needs the new one';
     tile('', 'mcp-access', '<span class="btn-icon"></span>', '', () => { mcpMode = mcpMode === 'edit' ? 'read' : 'edit'; mcpSave(); mcpUpdatePanel(); });
-    tile('mcp-pet', 'mcp-pet', '', '', () => {
-      const order = ['auto'].concat(PET_IDS);
-      petChoice = order[(order.indexOf(petChoice) + 1) % order.length];
-      mcpSave(); mcpUpdatePanel();
-    });
     tile('', 'mcp-log', `<span class="btn-icon">${IC.list}</span>`, 'Log', () => openMcpLog()).title = 'What the agent did in this session';
     tile('', 'mcp-copy-config', `<span class="btn-icon">${IC.code}</span>`, 'Config', (e) => mcpCopy(mcpConfigText(), e.currentTarget))
       .title = 'Copy the MCP config (both servers). Replace /path/to/figma-booster with this plugin folder.';

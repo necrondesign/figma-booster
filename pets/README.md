@@ -19,7 +19,7 @@ animations — idle ×2, react ×2, pet ×2, expand, collapse, settings. They ar
 node pets/make-pets.mjs && npm run build:pets
 ```
 
-An agent without a pet shows Clawd; its tile in Settings → MCP is then marked with `*`.
+An agent without a pet shows Clawd. Pick a pet by hand in **Settings → Pet** (Auto follows the agent).
 
 ## SVG pets
 
