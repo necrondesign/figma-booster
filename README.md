@@ -18,7 +18,8 @@ After a reset the row is:
 **Art ▸** · **Comp ▸** · **Translate**
 
 Collapsed it shows the first few tools + the expand arrow. Everything else
-(540px, Dev, Zero, Out, Grid) starts hidden and can be re‑added in Functions.
+(540px, Dev, Zero, Out, Grid, Audit, Radius, Styles, Fill) starts hidden and can be
+re‑added in Functions. **Ask AI** appears while the MCP bridge is on.
 
 ## Tools
 
@@ -71,6 +72,10 @@ behaviour* of the "Master" plugin — no proprietary code):
 - **Attach** — turn the selected objects into instances of the picked target
 - **Swap all** — replace every instance of a component with the picked target,
   file‑wide
+- **Detached** — select frames that were detached from a component (in the
+  selection, or on the page)
+- **Unused** — find local components without instances (selected, never deleted)
+  and unused local styles; a second press within 10 s deletes those styles
 
 The menu stays open so you can chain **Pick → Attach / Swap all**.
 
@@ -94,6 +99,8 @@ a standalone **Radius** button:
   does change the number on the layer, which is why it is not folded into Fix.
   Hidden by default; add it from **Settings → Functions**
 
+Audit also flags text whose contrast with its background is below WCAG AA (B07).
+
 Spelling is checked against Russian and English dictionaries embedded in the
 plugin — nothing is uploaded and no network call is made.
 
@@ -102,9 +109,23 @@ plugin — nothing is uploaded and no network call is made.
 
 ### Translate
 
-Swaps the toolbar for language flags — pick one to translate all text layers in
-the selection via Google Translate (Russian, English, German, Polish, Arabic,
-Chinese, French, Japanese, Korean).
+Swaps the toolbar for language flags — pick one to translate the visible,
+unlocked text layers in the selection via Google Translate (Russian, English,
+German, Polish, Arabic, Chinese, French, Japanese, Korean). The first time it asks
+before sending text to Google. Mixed fonts, sizes and colours are kept.
+**Pseudo** works offline: longer, accented text to see where layouts break before
+a real translation.
+
+### Fill ▸ (hidden by default)
+
+Sample content for the selected text layers, generated in the plugin: names,
+numbers, prices, dates, e‑mails or filler text — Russian or English by the
+original text.
+
+### Ask AI
+
+Shown while MCP is on. Write a task about the selection; the agent on the MCP
+channel picks it up (`booster_wait_task`) and reports back when it is done.
 
 ### Dev / Zero
 
@@ -133,7 +154,8 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 
 - **Collapsible toolbar** with dynamic width.
 - **Settings:** Position (5 zones) · Theme (light / dark) · Reorder · Functions ·
-  Token · MCP · FAQ · Reset.
+  Pet · Token · MCP · FAQ · Reset. **Pet** picks the toolbar pet, or Auto to
+  follow the AI agent connected over MCP.
 - **Functions panel:** re‑add hidden tools or create Code (JSON) buttons; it
   stays open after adding so you can add several in a row.
 - **Reorder mode:** drag to reorder; a ✕ badge on each button removes it (removed
@@ -141,12 +163,24 @@ tap it. Animations are adapted from the **clawd‑tank** project (MIT) — see
 - All preferences (position, theme, order, custom buttons, hidden list) persist
   in `clientStorage`.
 
-## Kimi / Cursor MCP
+## AI agents over MCP
 
-**Settings → MCP** connects Figma Booster to Kimi, Cursor, or another MCP client
-through the Cursor Talk to Figma protocol. The panel shows the connection state,
-port **3055**, and the channel to join. The integration includes 40 tools for
-reading and editing the open file.
+**Settings → MCP** connects Figma Booster to Claude Code, Codex, Kimi Code, Qwen
+Code, Cursor or another MCP client through the Cursor Talk to Figma protocol. The
+panel is one row in place of the toolbar (the window keeps its height): connection
+state, channel, Access, Log, Config, Help. The integration includes 43 commands for
+reading and editing the open file. By default the agent can only **read**; switch
+Access to **Edit** to let it change the file. Deleting and bulk rewrites still wait
+for **Allow** in the plugin window. The relay refuses connections from web pages.
+
+The optional **Booster MCP server** (`tools/booster-mcp.mjs`) lets the agent build
+toolbar functions for a project as JSON recipes and show the hidden built-ins a
+project needs; you approve each change. These sets are saved in the Figma file, so
+each project opens with its own toolbar for everyone (Functions → Export / Import
+moves them between files). The agent also takes tasks from **Ask AI**, and
+**Settings → MCP → Log** lists everything it changed. The pet follows the agent: Clawd for Claude,
+a whale for DeepSeek, a moon rabbit for Kimi, a capybara for Qwen and a chat bubble for
+ChatGPT — all drawn in Clawd's flat pixel style (see [`pets/`](pets/README.md)).
 
 ```bash
 npm install

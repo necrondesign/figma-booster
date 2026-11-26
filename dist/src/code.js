@@ -154,6 +154,7 @@
             throw new Error("Missing sourceInstanceId parameter");
           }
         }
+        throw new Error("Missing targetNodeIds parameter");
       case "set_layout_mode":
         return await setLayoutMode(params);
       case "set_padding":
@@ -4509,6 +4510,155 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         sendStatus(`Swapped ${count} instance(s) \u2192 ${target.name}`, count > 0 ? "success" : "error");
       }
+      var FILL_DATA = {
+        ruFirst: ["\u0410\u043D\u043D\u0430", "\u0418\u0432\u0430\u043D", "\u041C\u0430\u0440\u0438\u044F", "\u0410\u043B\u0435\u043A\u0441\u0435\u0439", "\u041E\u043B\u044C\u0433\u0430", "\u0414\u043C\u0438\u0442\u0440\u0438\u0439", "\u0415\u043A\u0430\u0442\u0435\u0440\u0438\u043D\u0430", "\u0421\u0435\u0440\u0433\u0435\u0439", "\u041D\u0430\u0442\u0430\u043B\u044C\u044F", "\u041F\u0430\u0432\u0435\u043B", "\u042E\u043B\u0438\u044F", "\u0410\u0440\u0442\u0451\u043C"],
+        // Surnames by gender, in the same order as ruFirst (even index = female).
+        ruLastF: ["\u0418\u0432\u0430\u043D\u043E\u0432\u0430", "\u041A\u0443\u0437\u043D\u0435\u0446\u043E\u0432\u0430", "\u0421\u043E\u043A\u043E\u043B\u043E\u0432\u0430", "\u041D\u043E\u0432\u0438\u043A\u043E\u0432\u0430", "\u0412\u043E\u043B\u043A\u043E\u0432\u0430", "\u041C\u043E\u0440\u043E\u0437\u043E\u0432\u0430"],
+        ruLastM: ["\u0421\u043C\u0438\u0440\u043D\u043E\u0432", "\u041F\u043E\u043F\u043E\u0432", "\u041B\u0435\u0431\u0435\u0434\u0435\u0432", "\u041C\u043E\u0440\u043E\u0437\u043E\u0432", "\u0424\u0451\u0434\u043E\u0440\u043E\u0432", "\u041A\u043E\u0437\u043B\u043E\u0432"],
+        enFirst: ["Emma", "Liam", "Olivia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Sofia", "Leo", "Chloe", "Jack"],
+        enLast: ["Smith", "Johnson", "Brown", "Taylor", "Wilson", "Clark", "Lewis", "Walker", "Hall", "Young"],
+        ruMonths: ["\u044F\u043D\u0432\u0430\u0440\u044F", "\u0444\u0435\u0432\u0440\u0430\u043B\u044F", "\u043C\u0430\u0440\u0442\u0430", "\u0430\u043F\u0440\u0435\u043B\u044F", "\u043C\u0430\u044F", "\u0438\u044E\u043D\u044F", "\u0438\u044E\u043B\u044F", "\u0430\u0432\u0433\u0443\u0441\u0442\u0430", "\u0441\u0435\u043D\u0442\u044F\u0431\u0440\u044F", "\u043E\u043A\u0442\u044F\u0431\u0440\u044F", "\u043D\u043E\u044F\u0431\u0440\u044F", "\u0434\u0435\u043A\u0430\u0431\u0440\u044F"],
+        enMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+        ruText: "\u0411\u044B\u0441\u0442\u0440\u044B\u0439 \u0441\u043F\u043E\u0441\u043E\u0431 \u043F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u043C\u0430\u043A\u0435\u0442 \u043D\u0430 \u0436\u0438\u0432\u043E\u043C \u0442\u0435\u043A\u0441\u0442\u0435 \u0431\u0435\u0437 \u043B\u0438\u0448\u043D\u0438\u0445 \u043F\u0440\u0430\u0432\u043E\u043A \u0438 \u0434\u043E\u043B\u0433\u0438\u0445 \u0441\u043E\u0433\u043B\u0430\u0441\u043E\u0432\u0430\u043D\u0438\u0439",
+        enText: "A quick way to check the layout with real-looking copy before the final texts arrive",
+        translit: { "\u0410\u043D\u043D\u0430": "anna", "\u0418\u0432\u0430\u043D": "ivan", "\u041C\u0430\u0440\u0438\u044F": "maria", "\u0410\u043B\u0435\u043A\u0441\u0435\u0439": "alexey", "\u041E\u043B\u044C\u0433\u0430": "olga", "\u0414\u043C\u0438\u0442\u0440\u0438\u0439": "dmitry", "\u0415\u043A\u0430\u0442\u0435\u0440\u0438\u043D\u0430": "ekaterina", "\u0421\u0435\u0440\u0433\u0435\u0439": "sergey", "\u041D\u0430\u0442\u0430\u043B\u044C\u044F": "natalia", "\u041F\u0430\u0432\u0435\u043B": "pavel", "\u042E\u043B\u0438\u044F": "julia", "\u0410\u0440\u0442\u0451\u043C": "artem" }
+      };
+      function fillValue(kind, original, i) {
+        const ru = /[А-Яа-яЁё]/.test(original);
+        const pick = (a, k) => a[k % a.length];
+        const rnd = (n) => Math.floor(Math.random() * n);
+        const group = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ru ? "\xA0" : ",");
+        switch (kind) {
+          case "names": {
+            const k = i * 7 + rnd(5);
+            if (!ru) return pick(FILL_DATA.enFirst, k) + " " + pick(FILL_DATA.enLast, k + 3);
+            const idx = k % FILL_DATA.ruFirst.length;
+            return FILL_DATA.ruFirst[idx] + " " + pick(idx % 2 === 0 ? FILL_DATA.ruLastF : FILL_DATA.ruLastM, k + 3);
+          }
+          case "numbers": {
+            const digits = (original.match(/\d/g) || []).length;
+            const max = digits ? Math.pow(10, Math.min(digits, 7)) : 1e4;
+            return group(rnd(max));
+          }
+          case "prices": {
+            const v = (rnd(4990) + 10) * (rnd(2) ? 1 : 10);
+            return ru ? group(v) + "\xA0\u20BD" : "$" + group(v) + (rnd(2) ? ".99" : "");
+          }
+          case "dates": {
+            const d = new Date(Date.now() + (rnd(60) - 30) * 864e5);
+            return ru ? d.getDate() + " " + FILL_DATA.ruMonths[d.getMonth()] + " " + d.getFullYear() : FILL_DATA.enMonths[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+          }
+          case "emails": {
+            const k = i * 5 + rnd(7);
+            const first = ru ? FILL_DATA.translit[pick(FILL_DATA.ruFirst, k)] : pick(FILL_DATA.enFirst, k).toLowerCase();
+            return first + "." + (rnd(90) + 10) + "@example.com";
+          }
+          default: {
+            const base = ru ? FILL_DATA.ruText : FILL_DATA.enText;
+            const want = Math.max(3, original.length);
+            let out = "";
+            while (out.length < want) out += (out ? " " : "") + base;
+            out = out.slice(0, want).replace(/\s+\S*$/, "");
+            return out ? out.charAt(0).toUpperCase() + out.slice(1) : base.split(" ")[0];
+          }
+        }
+      }
+      async function fillTexts(kind) {
+        const nodes = findTranslatableTextNodes(figma.currentPage.selection);
+        if (!nodes.length) {
+          sendStatus("No visible, unlocked text layers", "error");
+          return;
+        }
+        let done = 0, failed = 0;
+        for (let i = 0; i < nodes.length; i++) {
+          try {
+            await replaceTextKeepingStyles(nodes[i], fillValue(kind, nodes[i].characters, i));
+            done++;
+          } catch (_e) {
+            failed++;
+          }
+        }
+        sendStatus(`Filled ${done} text layer(s)` + (failed ? ` \xB7 ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
+      }
+      async function dsDetached() {
+        const sel = figma.currentPage.selection;
+        const roots = sel.length ? sel : figma.currentPage.children;
+        const found = [];
+        for (const r of roots) {
+          if (r.type === "FRAME" && r.detachedInfo) found.push(r);
+          if ("findAllWithCriteria" in r) {
+            for (const f of r.findAllWithCriteria({ types: ["FRAME"] })) if (f.detachedInfo) found.push(f);
+          }
+        }
+        if (!found.length) {
+          sendStatus(sel.length ? "No detached instances in the selection" : "No detached instances on this page", "success");
+          return;
+        }
+        const lib = found.filter((f) => f.detachedInfo && f.detachedInfo.type === "library").length;
+        figma.currentPage.selection = found.slice(0, 500);
+        figma.viewport.scrollAndZoomIntoView(found.slice(0, 500));
+        sendStatus(`${found.length} detached instance(s) selected \u2014 ${found.length - lib} from local components, ${lib} from libraries`, "success");
+      }
+      var dsUnusedArmed = null;
+      async function dsUnused() {
+        const now = Date.now();
+        if (dsUnusedArmed && now <= dsUnusedArmed.until) {
+          let removed = 0;
+          for (const id of dsUnusedArmed.styleIds) {
+            const st = await figma.getStyleByIdAsync(id);
+            if (st && !st.remote) {
+              try {
+                st.remove();
+                removed++;
+              } catch (_e) {
+              }
+            }
+          }
+          dsUnusedArmed = null;
+          sendStatus(`Deleted ${removed} unused local style(s) \u2014 Cmd+Z brings them back`, "success");
+          return;
+        }
+        sendStatus("Looking for unused components and styles\u2026", "");
+        const unusedComps = [];
+        const all = figma.root.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+        for (const node of all) {
+          if (node.type === "COMPONENT" && node.parent && node.parent.type === "COMPONENT_SET") continue;
+          const variants = node.type === "COMPONENT_SET" ? node.children : [node];
+          let used = false;
+          for (const v of variants) {
+            if ((await v.getInstancesAsync()).length) {
+              used = true;
+              break;
+            }
+          }
+          if (!used) unusedComps.push(node);
+        }
+        const styles = [
+          ...await figma.getLocalPaintStylesAsync(),
+          ...await figma.getLocalTextStylesAsync(),
+          ...await figma.getLocalEffectStylesAsync(),
+          ...await figma.getLocalGridStylesAsync()
+        ];
+        const unusedStyles = [];
+        for (const st of styles) {
+          if (!(await st.getStyleConsumersAsync()).length) unusedStyles.push(st);
+        }
+        const here = unusedComps.filter((n) => {
+          let p = n.parent;
+          while (p && p.type !== "PAGE") p = p.parent;
+          return p && p.id === figma.currentPage.id;
+        });
+        if (here.length) {
+          figma.currentPage.selection = here;
+          figma.viewport.scrollAndZoomIntoView(here);
+        }
+        if (!unusedComps.length && !unusedStyles.length) {
+          sendStatus("No unused local components or styles", "success");
+          return;
+        }
+        if (unusedStyles.length) dsUnusedArmed = { until: now + 1e4, styleIds: unusedStyles.map((st) => st.id) };
+        sendStatus(`Unused: ${unusedComps.length} component(s) (${here.length} on this page, selected), ${unusedStyles.length} style(s).` + (unusedStyles.length ? " Press Unused again within 10 s to delete the styles; components are kept." : ""), unusedStyles.length ? "error" : "success");
+      }
       function hexToRgb(hex) {
         let h = (hex || "#000000").replace("#", "").trim();
         if (h.length === 3) h = h.split("").map((c) => c + c).join("");
@@ -4520,7 +4670,22 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         return Math.max(0, Math.min(1, typeof v === "number" && !isNaN(v) ? v : 0));
       }
       function fillTemplate(s, node, i, origName) {
-        return String(s == null ? "" : s).replace(/\{w\}/g, String(Math.round(node.width))).replace(/\{h\}/g, String(Math.round(node.height))).replace(/\{i\}/g, String(i)).replace(/\{name\}/g, origName);
+        return String(s == null ? "" : s).replace(/\{w\}/g, String(Math.round(node.width))).replace(/\{h\}/g, String(Math.round(node.height))).replace(/\{x\}/g, String(Math.round(node.x))).replace(/\{y\}/g, String(Math.round(node.y))).replace(/\{i\}/g, String(i)).replace(/\{id\}/g, node.id).replace(/\{name\}/g, origName);
+      }
+      function fillParams(v, node, i, origName, depth = 0) {
+        if (depth > 6) return v;
+        if (typeof v === "string") {
+          const whole = v.match(/^\{(w|h|x|y|i)\}$/);
+          if (whole) return Number(fillTemplate(v, node, i, origName));
+          return fillTemplate(v, node, i, origName);
+        }
+        if (Array.isArray(v)) return v.map((x) => fillParams(x, node, i, origName, depth + 1));
+        if (v && typeof v === "object") {
+          const out = {};
+          for (const k of Object.keys(v)) out[k] = fillParams(v[k], node, i, origName, depth + 1);
+          return out;
+        }
+        return v;
       }
       async function applyScriptOp(node, op, i, origName) {
         switch (op && op.op) {
@@ -4569,35 +4734,68 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               const f = node.fontName;
               if (f !== figma.mixed) {
                 await figma.loadFontAsync(f);
-                node.characters = String(op.value == null ? "" : op.value);
+                node.characters = fillTemplate(op.value, node, i, origName);
               }
             }
             break;
+          // Any MCP command, on this node: recipes reuse the 43 commands instead of new code.
+          case "cmd":
+            await executeMcpCommand(String(op.command || ""), fillParams(op.params || {}, node, i, origName));
+            break;
+          default:
+            throw new Error(`Unknown op "${op && op.op}"`);
         }
       }
-      async function runScript(script) {
+      var RECIPE_MAX_NODES = 5e3;
+      function recipeMatches(node, where) {
+        if (!where || typeof where !== "object") return true;
+        if (where.type) {
+          const types = (Array.isArray(where.type) ? where.type : [where.type]).map((t) => String(t).toUpperCase());
+          if (!types.includes(node.type)) return false;
+        }
+        if (where.name && !node.name.toLowerCase().includes(String(where.name).toLowerCase())) return false;
+        return true;
+      }
+      function recipeTargets(script) {
         const sel = [...figma.currentPage.selection];
-        if (sel.length === 0) {
-          sendStatus("Select objects", "error");
-          return;
-        }
+        let nodes = [];
+        if (script.target === "children") {
+          for (const n of sel) if ("children" in n) nodes.push(...n.children);
+        } else if (script.target === "descendants") {
+          for (const n of sel) if ("findAll" in n) nodes.push(...n.findAll(() => true));
+        } else nodes = sel;
+        return nodes.filter((n) => recipeMatches(n, script.where)).slice(0, RECIPE_MAX_NODES);
+      }
+      async function runRecipe(script) {
         const ops = script && Array.isArray(script.ops) ? script.ops : null;
-        if (!ops || ops.length === 0) {
-          sendStatus("Script has no ops", "error");
-          return;
-        }
-        let i = 0;
-        for (const node of sel) {
+        if (!ops || ops.length === 0) throw new Error("The recipe has no ops");
+        if (figma.currentPage.selection.length === 0) throw new Error("Select objects first");
+        const nodes = recipeTargets(script);
+        if (nodes.length === 0) throw new Error("Nothing in the selection matches the recipe's target and filter");
+        let i = 0, failed = 0;
+        const errors = [];
+        for (const node of nodes) {
           i++;
           const origName = node.name;
           for (const op of ops) {
             try {
               await applyScriptOp(node, op, i, origName);
-            } catch (_e) {
+            } catch (e) {
+              failed++;
+              if (errors.length < 5) errors.push(`${op && op.op === "cmd" ? op.command : op && op.op} on ${origName}: ${e instanceof Error ? e.message : String(e)}`);
             }
           }
         }
-        sendStatus(`Ran ${ops.length} ops on ${sel.length}`, "success");
+        return { nodes: nodes.length, ops: ops.length, failed, errors };
+      }
+      async function runScript(script) {
+        try {
+          const r = await runRecipe(script);
+          if (r.failed) sendStatus(`Ran on ${r.nodes} \xB7 ${r.failed} step(s) failed: ${r.errors[0]}`, "error");
+          else sendStatus(`Ran ${r.ops} op(s) on ${r.nodes}`, "success");
+        } catch (e) {
+          sendStatus(e instanceof Error ? e.message : String(e), "error");
+        }
       }
       async function runCustomFn(fn, script) {
         if (fn === "__script") await runScript(script);
@@ -4645,16 +4843,43 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         figma.ui.postMessage({ type: "pos", pos: uiPos });
         repositionUI(uiPos);
       })();
-      function findAllTextNodes(nodes) {
-        let result = [];
+      function hasTextNode(nodes) {
         for (const node of nodes) {
-          if (node.type === "TEXT") {
-            result.push(node);
-          } else if ("children" in node) {
-            result = result.concat(findAllTextNodes(node.children));
+          if (node.type === "TEXT") return true;
+          if ("findOne" in node && node.findOne((n) => n.type === "TEXT")) return true;
+        }
+        return false;
+      }
+      function findTranslatableTextNodes(nodes, out = []) {
+        for (const node of nodes) {
+          if (!node.visible || node.locked) continue;
+          if (node.type === "TEXT") out.push(node);
+          else if ("children" in node) findTranslatableTextNodes(node.children, out);
+        }
+        return out;
+      }
+      async function replaceTextKeepingStyles(node, text) {
+        const oldLen = node.characters.length;
+        const segs = oldLen ? node.getStyledTextSegments(["fontName", "fontSize", "fills"]) : [];
+        const fonts = /* @__PURE__ */ new Map();
+        for (const sg of segs) fonts.set(sg.fontName.family + "\0" + sg.fontName.style, sg.fontName);
+        if (node.fontName !== figma.mixed) fonts.set("base", node.fontName);
+        await Promise.all([...fonts.values()].map((f) => figma.loadFontAsync(f)));
+        node.characters = text;
+        const newLen = text.length;
+        if (segs.length < 2 || !newLen) return;
+        for (let i = 0; i < segs.length; i++) {
+          const sg = segs[i];
+          const start = Math.round(sg.start / oldLen * newLen);
+          const end = i === segs.length - 1 ? newLen : Math.round(sg.end / oldLen * newLen);
+          if (end <= start) continue;
+          try {
+            node.setRangeFontName(start, end, sg.fontName);
+            node.setRangeFontSize(start, end, sg.fontSize);
+            node.setRangeFills(start, end, sg.fills);
+          } catch (_e) {
           }
         }
-        return result;
       }
       function sendSelectionInfo() {
         const sel = figma.currentPage.selection;
@@ -4663,7 +4888,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         const hasFrames = sel.some((n) => n.type === "FRAME" || n.type === "COMPONENT" || n.type === "INSTANCE");
         const allDark = count > 0 && sel.every((n) => n.name.endsWith(" \u2014 Dark"));
         const hasAny = count > 0;
-        const textCount = findAllTextNodes(sel).length;
+        const textCount = hasTextNode(sel) ? 1 : 0;
         figma.ui.postMessage({
           type: "selection-info",
           count,
@@ -4717,7 +4942,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B03: "\u0421\u043B\u043E\u0432\u043E \u043D\u0435 \u0438\u0437 \u0441\u043B\u043E\u0432\u0430\u0440\u044F",
         B04: "\u0413\u0440\u0430\u0434\u0438\u0435\u043D\u0442 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
         B05: "\u0426\u0432\u0435\u0442 \u0438\u043A\u043E\u043D\u043A\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
-        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439"
+        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0431\u0435\u0437 \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439",
+        B07: "\u041D\u0438\u0437\u043A\u0438\u0439 \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 \u0442\u0435\u043A\u0441\u0442\u0430"
       };
       var AUDIT_WHAT = {
         R01: "\u0421\u0441\u044B\u043B\u043A\u0430 \u0434\u043B\u044F \u0430\u0432\u0442\u043E\u0442\u0435\u0441\u0442\u0430 \u0434\u043E\u043B\u0436\u043D\u0430 \u0432\u0435\u0441\u0442\u0438 \u043D\u0430 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u043E\u0435 \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u0435 \u044D\u043A\u0440\u0430\u043D\u0430, \u0430 \u043D\u0435 \u043D\u0430 \u0434\u043E\u0441\u043A\u0443 \u0441\u043E \u043C\u043D\u043E\u0436\u0435\u0441\u0442\u0432\u043E\u043C \u044D\u043A\u0440\u0430\u043D\u043E\u0432.",
@@ -4747,7 +4973,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B03: "\u0421\u043B\u043E\u0432\u0430 \u043D\u0435\u0442 \u043D\u0438 \u0432 \u0440\u0443\u0441\u0441\u043A\u043E\u043C, \u043D\u0438 \u0432 \u0430\u043D\u0433\u043B\u0438\u0439\u0441\u043A\u043E\u043C \u0441\u043B\u043E\u0432\u0430\u0440\u0435, \u0438 \u0432 \u043C\u0430\u043A\u0435\u0442\u0430\u0445 \u043E\u043D\u043E \u0432\u0441\u0442\u0440\u0435\u0447\u0430\u0435\u0442\u0441\u044F \u043E\u0434\u0438\u043D-\u0434\u0432\u0430 \u0440\u0430\u0437\u0430.",
         B04: "\u0426\u0432\u0435\u0442\u0430 \u0432 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u0435 \u0437\u0430\u0434\u0430\u043D\u044B \u0432\u0440\u0443\u0447\u043D\u0443\u044E: \u043D\u0438 \u043E\u0434\u0438\u043D \u0441\u0442\u043E\u043F \u043D\u0435 \u043F\u0440\u0438\u0432\u044F\u0437\u0430\u043D \u043A \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u043E\u0439 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438. \u041F\u0440\u0430\u0432\u0438\u043B\u043E R08 \u0441\u043C\u043E\u0442\u0440\u0438\u0442 \u0442\u043E\u043B\u044C\u043A\u043E \u0441\u043F\u043B\u043E\u0448\u043D\u044B\u0435 \u0437\u0430\u043B\u0438\u0432\u043A\u0438 \u0438 \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u0432\u043E\u0432\u0441\u0435.",
         B05: "\u0417\u0430\u043B\u0438\u0432\u043A\u0430 \u0432\u0435\u043A\u0442\u043E\u0440\u043D\u043E\u0439 \u0444\u0438\u0433\u0443\u0440\u044B \u0437\u0430\u0434\u0430\u043D\u0430 \u0432\u0440\u0443\u0447\u043D\u0443\u044E. R08 \u0432\u0435\u043A\u0442\u043E\u0440\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442, \u0445\u043E\u0442\u044F \u0446\u0432\u0435\u0442 \u0438\u043A\u043E\u043D\u043A\u0438 \u0441\u0440\u0430\u0432\u043D\u0438\u0432\u0430\u0435\u0442\u0441\u044F \u043D\u0430 \u043F\u0440\u043E\u0433\u043E\u043D\u0435 \u0442\u0430\u043A \u0436\u0435, \u043A\u0430\u043A \u043B\u044E\u0431\u043E\u0439 \u0434\u0440\u0443\u0433\u043E\u0439.",
-        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0438\u043B\u0438 \u0441\u0432\u0435\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u0432\u0440\u0443\u0447\u043D\u0443\u044E. \u042D\u0444\u0444\u0435\u043A\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u043D\u0438 \u043E\u0434\u043D\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0435\u043A-\u043B\u0438\u0441\u0442\u0430, \u0430 \u0432 \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442."
+        B06: "\u0426\u0432\u0435\u0442 \u0442\u0435\u043D\u0438 \u0438\u043B\u0438 \u0441\u0432\u0435\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u0434\u0430\u043D \u0432\u0440\u0443\u0447\u043D\u0443\u044E. \u042D\u0444\u0444\u0435\u043A\u0442\u044B \u043D\u0435 \u0440\u0430\u0437\u0431\u0438\u0440\u0430\u0435\u0442 \u043D\u0438 \u043E\u0434\u043D\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0447\u0435\u043A-\u043B\u0438\u0441\u0442\u0430, \u0430 \u0432 \u044D\u043A\u0441\u043F\u043E\u0440\u0442 \u043E\u043D\u0438 \u043F\u043E\u043F\u0430\u0434\u0430\u044E\u0442.",
+        B07: "\u0422\u0435\u043A\u0441\u0442 \u0447\u0438\u0442\u0430\u0435\u0442\u0441\u044F \u043F\u043B\u043E\u0445\u043E: \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 \u0441 \u0444\u043E\u043D\u043E\u043C \u043D\u0438\u0436\u0435 WCAG AA \u2014 4.5:1 \u0434\u043B\u044F \u043E\u0431\u044B\u0447\u043D\u043E\u0433\u043E \u0442\u0435\u043A\u0441\u0442\u0430 \u0438 3:1 \u0434\u043B\u044F \u043A\u0440\u0443\u043F\u043D\u043E\u0433\u043E (\u043E\u0442 24 px \u0438\u043B\u0438 \u043E\u0442 18.66 px \u0436\u0438\u0440\u043D\u044B\u043C)."
       };
       var AUDIT_HINTS = {
         R01: "\u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u0441\u0441\u044B\u043B\u043A\u0443 \u043D\u0430 \u043A\u043E\u043D\u043A\u0440\u0435\u0442\u043D\u044B\u0439 \u044D\u043A\u0440\u0430\u043D \u0432\u043D\u0443\u0442\u0440\u0438 \u043F\u043E\u043B\u043E\u0442\u043D\u0430 \u2014 \u0438\u043B\u0438 \u0432\u044B\u0434\u0435\u043B\u0438\u0442\u0435 \u044D\u0442\u043E\u0442 \u044D\u043A\u0440\u0430\u043D \u0438 \u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 Find \u0435\u0449\u0451 \u0440\u0430\u0437.",
@@ -4777,6 +5004,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         B04: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u043A\u0430\u0436\u0434\u044B\u0439 \u0441\u0442\u043E\u043F \u0433\u0440\u0430\u0434\u0438\u0435\u043D\u0442\u0430 \u043A \u0442\u043E\u043A\u0435\u043D\u0443 \u0434\u0438\u0437\u0430\u0439\u043D-\u0441\u0438\u0441\u0442\u0435\u043C\u044B \u2014 \u0441\u0442\u043E\u043F \u0434\u0435\u0440\u0436\u0438\u0442 \u0441\u0432\u043E\u044E \u043F\u0435\u0440\u0435\u043C\u0435\u043D\u043D\u0443\u044E \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E \u043E\u0442 \u0437\u0430\u043B\u0438\u0432\u043A\u0438.",
         B05: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u0437\u0430\u043B\u0438\u0432\u043A\u0443 \u0438\u043A\u043E\u043D\u043A\u0438 \u043A \u0442\u043E\u043A\u0435\u043D\u0443; \u0435\u0441\u043B\u0438 \u0438\u043A\u043E\u043D\u043A\u0430 \u043F\u0440\u0438\u0445\u043E\u0434\u0438\u0442 \u0438\u0437 \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438, \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435, \u0447\u0442\u043E \u0446\u0432\u0435\u0442 \u0437\u0430\u0434\u0430\u043D \u0432 \u0441\u0430\u043C\u043E\u043C \u043A\u043E\u043C\u043F\u043E\u043D\u0435\u043D\u0442\u0435, \u0430 \u043D\u0435 \u043F\u0435\u0440\u0435\u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0451\u043D \u0437\u0434\u0435\u0441\u044C.",
         B06: "\u043F\u0440\u0438\u0432\u044F\u0436\u0438\u0442\u0435 \u0446\u0432\u0435\u0442 \u044D\u0444\u0444\u0435\u043A\u0442\u0430 \u043A \u0442\u043E\u043A\u0435\u043D\u0443 \u0438\u043B\u0438 \u0432\u044B\u043D\u0435\u0441\u0438\u0442\u0435 \u044D\u0444\u0444\u0435\u043A\u0442 \u0432 \u0441\u0442\u0438\u043B\u044C \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0438.",
+        B07: "\u0432\u043E\u0437\u044C\u043C\u0438\u0442\u0435 \u0431\u043E\u043B\u0435\u0435 \u0442\u0451\u043C\u043D\u044B\u0439 (\u0438\u043B\u0438 \u043D\u0430 \u0442\u0451\u043C\u043D\u043E\u043C \u0444\u043E\u043D\u0435 \u2014 \u0431\u043E\u043B\u0435\u0435 \u0441\u0432\u0435\u0442\u043B\u044B\u0439) \u0442\u043E\u043A\u0435\u043D \u0442\u0435\u043A\u0441\u0442\u0430; \u0435\u0441\u043B\u0438 \u0446\u0432\u0435\u0442 \u0437\u0430\u0434\u0430\u043D \u043D\u0430\u043C\u0435\u0440\u0435\u043D\u043D\u043E \u0434\u043B\u044F \u043D\u0435\u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0441\u043E\u0441\u0442\u043E\u044F\u043D\u0438\u044F, \u043E\u0441\u0442\u0430\u0432\u044C\u0442\u0435 \u043A\u0430\u043A \u0435\u0441\u0442\u044C.",
         B03: "\u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043D\u0430\u043F\u0438\u0441\u0430\u043D\u0438\u0435. \u0415\u0441\u043B\u0438 \u0441\u043B\u043E\u0432\u043E \u043F\u0440\u0430\u0432\u0438\u043B\u044C\u043D\u043E\u0435 \u0438 \u043F\u0440\u043E\u0441\u0442\u043E \u0440\u0435\u0434\u043A\u043E\u0435 \u2014 \u043F\u0440\u043E\u0434\u0443\u043A\u0442\u043E\u0432\u043E\u0435 \u043D\u0430\u0437\u0432\u0430\u043D\u0438\u0435, \u0438\u043C\u044F, \u0441\u043B\u0435\u043D\u0433 \u2014 \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u0443\u0439\u0442\u0435 \u0435\u0433\u043E \u0432 \u043C\u0430\u043A\u0435\u0442\u0430\u0445 \u0435\u0449\u0451 \u0440\u0430\u0437, \u0438 \u043F\u0440\u0430\u0432\u0438\u043B\u043E \u0437\u0430\u043C\u043E\u043B\u0447\u0438\u0442."
       };
       var NODE_NAME_RE = /^[^/]+ \/ ([^/]+ \/ )?[^/]+ \/ (Light|Dark)\s*$/;
@@ -4982,6 +5210,90 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         return null;
       }
+      function relLum(c) {
+        const ch = (v) => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+      }
+      function contrastRatio(a, b) {
+        const la = relLum(a), lb = relLum(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+      }
+      function boxOf(n) {
+        return n.absoluteBoundingBox || null;
+      }
+      function covers(outer, inner) {
+        return !!outer && !!inner && outer.x <= inner.x + 0.5 && outer.y <= inner.y + 0.5 && outer.x + outer.width >= inner.x + inner.width - 0.5 && outer.y + outer.height >= inner.y + inner.height - 0.5;
+      }
+      function opaqueFill(n) {
+        const fills = n.fills;
+        if (fills === figma.mixed) return "unknown";
+        if (!Array.isArray(fills)) return null;
+        const vis = fills.filter((p) => p.visible !== false && (p.opacity === void 0 || p.opacity > 0));
+        if (!vis.length) return null;
+        const top = vis[vis.length - 1];
+        if (top.type !== "SOLID") return "unknown";
+        const nodeOpacity = typeof n.opacity === "number" ? n.opacity : 1;
+        if (top.opacity !== void 0 && top.opacity < 0.99 || nodeOpacity < 0.99) return "unknown";
+        return top.color;
+      }
+      function backgroundUnder(text, root) {
+        const tb = boxOf(text);
+        let cur = text;
+        for (let depth = 0; depth < 40; depth++) {
+          const parent = cur.parent;
+          if (!parent || !("children" in parent)) return null;
+          const idx = parent.children.indexOf(cur);
+          for (let i = idx - 1; i >= 0; i--) {
+            const sib = parent.children[i];
+            if (!sib.visible || !covers(boxOf(sib), tb)) continue;
+            const f = opaqueFill(sib);
+            if (f === "unknown") return null;
+            if (f) return f;
+          }
+          const own = opaqueFill(parent);
+          if (own === "unknown") return null;
+          if (own && covers(boxOf(parent), tb)) return own;
+          if (parent.id === root.id) return null;
+          cur = parent;
+        }
+        return null;
+      }
+      function hexToRgb01(hex) {
+        const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+        if (!m) return null;
+        const n = parseInt(m[1], 16);
+        return { r: (n >> 16 & 255) / 255, g: (n >> 8 & 255) / 255, b: (n & 255) / 255 };
+      }
+      function contrastFinding(n, root, tokens) {
+        if (n.fills === figma.mixed || !Array.isArray(n.fills)) return null;
+        const vis = n.fills.filter((p) => p.visible !== false);
+        if (vis.length !== 1 || vis[0].type !== "SOLID") return null;
+        const paint = vis[0];
+        const alpha = (paint.opacity === void 0 ? 1 : paint.opacity) * (typeof n.opacity === "number" ? n.opacity : 1);
+        if (alpha < 0.05) return null;
+        const bg = backgroundUnder(n, root);
+        if (!bg) return null;
+        const fg = { r: paint.color.r * alpha + bg.r * (1 - alpha), g: paint.color.g * alpha + bg.g * (1 - alpha), b: paint.color.b * alpha + bg.b * (1 - alpha) };
+        const size = n.fontSize === figma.mixed ? 0 : n.fontSize;
+        const weight = n.fontWeight === figma.mixed ? 400 : n.fontWeight;
+        if (!size) return null;
+        const large = size >= 24 || size >= 18.66 && weight >= 700;
+        const need = large ? 3 : 4.5;
+        const ratio = contrastRatio(fg, bg);
+        if (ratio >= need) return null;
+        let best = null;
+        tokens.byHex.forEach((ids, key) => {
+          const c = hexToRgb01(key.split("@")[0]);
+          if (!c || !/@FF$/i.test(key) || contrastRatio(c, bg) < need) return;
+          const d = (c.r - paint.color.r) ** 2 + (c.g - paint.color.g) ** 2 + (c.b - paint.color.b) ** 2;
+          if (!best || d < best.d) best = { name: tokens.nameById.get(ids[0]) || key, d };
+        });
+        const found = best;
+        return {
+          text: `\u041A\u043E\u043D\u0442\u0440\u0430\u0441\u0442 ${ratio.toFixed(1)}:1 \u0443 "${n.name}" (${Math.round(size)} px), \u043D\u0443\u0436\u043D\u043E ${need}:1.`,
+          hint: found ? `\u0431\u043B\u0438\u0436\u0430\u0439\u0448\u0438\u0439 \u0442\u043E\u043A\u0435\u043D \u0441 \u043D\u0443\u0436\u043D\u044B\u043C \u043A\u043E\u043D\u0442\u0440\u0430\u0441\u0442\u043E\u043C: "${found.name}"` : void 0
+        };
+      }
       async function auditNode(root, tokens, ctx) {
         const out = [];
         const push = (rule, severity, text, n, hint, fix) => out.push({
@@ -5027,6 +5339,10 @@ Processing annotation ${i + 1}/${annotations.length}:`,
           if (n !== root && n.visible === false) {
             if (!insideInstance) push("R16", "warn", `\u0421\u043B\u043E\u0439 "${n.name}" \u0441\u043D\u044F\u0442 \u0433\u043B\u0430\u0437\u043E\u043C.`, n);
             return;
+          }
+          if (n.type === "TEXT" && !insideInstance) {
+            const c = contrastFinding(n, root, tokens);
+            if (c) push("B07", "warn", c.text, n, c.hint);
           }
           const paintGroups = [
             { target: "fills", list: n.fills, styleId: n.fillStyleId },
@@ -6404,6 +6720,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         return { tokens, bindings };
       }
+      var stylesDeleteArmed = null;
       async function stylesDelete() {
         resetStylesCaches();
         const scope = collectStylesScope();
@@ -6428,6 +6745,15 @@ Processing annotation ${i + 1}/${annotations.length}:`,
           sendStatus("Nothing to detach", "");
           return;
         }
+        if (figma.currentPage.selection.length === 0) {
+          const now = Date.now();
+          if (!stylesDeleteArmed || now > stylesDeleteArmed.until || stylesDeleteArmed.page !== figma.currentPage.id) {
+            stylesDeleteArmed = { until: now + 1e4, page: figma.currentPage.id };
+            sendStatus(`Nothing selected: ${nodeIds.length} layer(s) on this page would lose their colour bindings. Press Delete again within 10 s to do it.`, "error");
+            return;
+          }
+        }
+        stylesDeleteArmed = null;
         await stylesBeginWrite("Booster \xB7 Styles Delete \u2014 before");
         const st = newStripStats();
         let skipped = 0;
@@ -6882,6 +7208,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               type: "mcp-settings",
               enabled: !!saved.enabled,
               channel: saved.channel || "",
+              mode: saved.mode === "edit" ? "edit" : "read",
+              pet: typeof saved.pet === "string" ? saved.pet : "auto",
               port: 3055
             });
             break;
@@ -6890,7 +7218,9 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             const m = msg;
             await figma.clientStorage.setAsync("mcpSettings", {
               enabled: !!m.enabled,
-              channel: String(m.channel || "")
+              channel: String(m.channel || ""),
+              mode: m.mode === "edit" ? "edit" : "read",
+              pet: ["auto", "claude", "deepseek", "kimi", "qwen", "chatgpt"].includes(m.pet) ? m.pet : "auto"
             });
             break;
           }
@@ -6902,7 +7232,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             const m = msg;
             if (m.targetFileKey && m.targetFileKey !== figma.fileKey) return;
             try {
-              const result = await executeMcpCommand(m.command, m.params);
+              const result = m.command === "booster_run_script" ? await runRecipe(m.params && m.params.script) : await executeMcpCommand(m.command, m.params);
               figma.ui.postMessage({ type: "command-result", id: m.id, result });
             } catch (error) {
               figma.ui.postMessage({
@@ -7009,6 +7339,88 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               false,
               commentsFailed
             );
+            break;
+          }
+          // The project set: toolbar functions and shown / hidden buttons stored in this Figma file.
+          case "get-project": {
+            let project = null;
+            try {
+              project = JSON.parse(figma.root.getPluginData("boosterProject") || "null");
+            } catch (_e) {
+              project = null;
+            }
+            figma.ui.postMessage({ type: "project", project });
+            break;
+          }
+          case "save-project": {
+            const raw = JSON.stringify(msg.project || {});
+            if (raw.length > 1e5) {
+              sendStatus("This file's function set is over 100 KB \u2014 not saved", "error");
+              break;
+            }
+            figma.root.setPluginData("boosterProject", raw);
+            break;
+          }
+          // A short description of the selection for a task the person gives the agent.
+          case "fill-names":
+          case "fill-numbers":
+          case "fill-prices":
+          case "fill-dates":
+          case "fill-emails":
+          case "fill-text":
+            await fillTexts(String(msg.type).slice(5));
+            break;
+          case "ds-detached":
+            await dsDetached();
+            break;
+          case "ds-unused":
+            await dsUnused();
+            break;
+          case "get-selection-brief": {
+            const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({
+              id: n.id,
+              name: n.name,
+              type: n.type,
+              width: Math.round(n.width),
+              height: Math.round(n.height)
+            }));
+            figma.ui.postMessage({ type: "selection-brief", nodes, page: figma.currentPage.name });
+            break;
+          }
+          // Activity log → select the layers a command touched (on their page) and zoom to them.
+          case "focus-nodes": {
+            const ids = Array.isArray(msg.ids) ? msg.ids.slice(0, 50) : [];
+            const found = [];
+            for (const id of ids) {
+              const n = await figma.getNodeByIdAsync(String(id));
+              if (n && !n.removed && "visible" in n) found.push(n);
+            }
+            if (!found.length) {
+              sendStatus("Those layers no longer exist", "error");
+              break;
+            }
+            let page = found[0].parent;
+            while (page && page.type !== "PAGE") page = page.parent;
+            if (page && page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page);
+            const here = found.filter((n) => {
+              let p = n.parent;
+              while (p && p.type !== "PAGE") p = p.parent;
+              return p && p.id === figma.currentPage.id;
+            });
+            figma.currentPage.selection = here;
+            figma.viewport.scrollAndZoomIntoView(here);
+            break;
+          }
+          case "get-ui-flags":
+            figma.ui.postMessage({ type: "ui-flags", flags: await figma.clientStorage.getAsync("uiFlags") || {} });
+            break;
+          case "set-ui-flag": {
+            const flags = await figma.clientStorage.getAsync("uiFlags") || {};
+            const k = String(msg.key || "");
+            if (/^[a-zA-Z]{1,32}$/.test(k)) {
+              flags[k] = !!msg.value;
+              await figma.clientStorage.setAsync("uiFlags", flags);
+            }
             break;
           }
           case "get-figma-token":
@@ -7150,6 +7562,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             await figma.clientStorage.deleteAsync("wfTheme");
             await figma.clientStorage.deleteAsync("masterTarget");
             await figma.clientStorage.deleteAsync("mcpSettings");
+            await figma.clientStorage.deleteAsync("figmaToken");
+            await figma.clientStorage.deleteAsync("uiFlags");
             uiPos = "center";
             figma.ui.postMessage({ type: "pos", pos: uiPos });
             figma.ui.postMessage({ type: "theme", light: false });
@@ -7159,6 +7573,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             figma.ui.postMessage({ type: "wf", on: true });
             figma.ui.postMessage({ type: "mcp-settings", enabled: false, channel: "", port: 3055 });
             repositionUI(uiPos);
+            figma.ui.postMessage({ type: "figma-token", has: false });
+            figma.ui.postMessage({ type: "ui-flags", flags: {} });
             figma.notify("Settings reset to default");
             break;
           case "set-pos":
@@ -7177,9 +7593,9 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             break;
           }
           case "run-translation": {
-            const textNodes = findAllTextNodes(figma.currentPage.selection);
+            const textNodes = findTranslatableTextNodes(figma.currentPage.selection).filter((n) => /[A-Za-zÀ-￿]/.test(n.characters));
             if (textNodes.length === 0) {
-              sendStatus("No text layers", "error");
+              sendStatus("No visible, unlocked text layers", "error");
               break;
             }
             const payload = textNodes.map((n) => ({ id: n.id, text: n.characters }));
@@ -7195,17 +7611,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               const results = msg.results;
               for (const item of results) {
                 const node = await figma.getNodeByIdAsync(item.id);
-                if (node && node.type === "TEXT") {
-                  const textNode = node;
-                  let fontToLoad = textNode.fontName;
-                  if (fontToLoad === figma.mixed) {
-                    fontToLoad = textNode.getRangeFontName(0, 1);
-                    await figma.loadFontAsync(fontToLoad);
-                    textNode.setRangeFontName(0, textNode.characters.length, fontToLoad);
-                  } else {
-                    await figma.loadFontAsync(fontToLoad);
-                  }
-                  textNode.characters = item.translatedText;
+                if (node && node.type === "TEXT" && !node.locked) {
+                  await replaceTextKeepingStyles(node, item.translatedText);
                 }
               }
               figma.ui.postMessage({ type: "apply-data-success" });

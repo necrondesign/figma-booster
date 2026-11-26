@@ -19,7 +19,10 @@ recoverable from the code.
   - `src/mcp-commands.ts` — Cursor Talk to Figma command handlers, bundled into the sandbox.
     Vendored from the MIT-licensed upstream; analytics and its second plugin bootstrap are removed.
   - `ui.html` — the UI iframe. **Not compiled** — `manifest.json` references it directly.
-  - `tools/mcp-socket.mjs` — local Node.js WebSocket relay; no Bun required.
+  - `tools/mcp-socket.mjs` — local Node.js WebSocket relay; no Bun required. It also detects which
+    agent joined (`tools/agent-detect.mjs`) and tells the plugin.
+  - `tools/booster-mcp.mjs` — the Booster MCP server: agent functions (`booster_*` tools) + agent id.
+  - `tools/build-pets.mjs` — inlines agent pet sprite sheets from `pets/` into `ui.html`.
 - **Build:** `npm run build` (= strict `tsc --noEmit` + esbuild IIFE bundle, target ES2017) →
   `dist/src/code.js`.
   - After editing **src/*.ts** → run `npm run build`.
@@ -27,10 +30,10 @@ recoverable from the code.
     `node --check` (extract `/<script>([\s\S]*?)<\/script>/`). It is plain browser JS.
 - **manifest.json:** `main: dist/src/code.js`, `ui: ui.html`, `networkAccess` allows
   `translate.googleapis.com`, `api.figma.com`, and `ws://localhost:3055` for MCP.
-- **Verifying:** the user (Stepan) checks in Figma himself. **Do NOT use browser-preview
+- **Verifying:** the owner checks in Figma. **Do NOT use browser-preview
   tools** unless asked. For UI logic you can simulate `ui.html`'s script in Node with a
   mock `document`/`parent` (see how prior sessions tested `composeTools`/pet logic).
-- **Commits:** never add an AI co-author — author is Stepan only.
+- **Commits:** never add an AI co-author — author `necrondesign` (GitHub noreply e-mail from `git log`).
 
 ---
 
@@ -130,10 +133,31 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
   The gear becomes a ✓ to save+exit. Pet is excluded from reorder (not draggable).
 
 ### Panels (replace `#bar`; each "back" returns to **Settings**)
+- **Row patterns (keep them):** every button is a `tool-btn` 64×50 (icon top-left, label bottom-left);
+  back / close is `backButton(kind, onclick, title)` → `.back-btn`, a copy of the expand/collapse
+  `.arrow-btn` (22×50, transparent, muted, 16 px stroke icon) with the ✕ icon (`CLOSE_SVG`) —
+  `'close'` returns to the toolbar, `'back'` goes one level up (Settings, languages), same icon.
+  ✕ is the only close/back icon in the plugin, panel headers (`.faq-back`) included; only the
+  expand / collapse arrow keeps its chevron;
+  a text field in a row is `.bar-input` (50 px high, `--btn` fill, 6 px radius, blue focus border).
+  Answer buttons (Yes/No, Allow/Decline, Save/Clear) keep their labels. Panels with a header (FAQ,
+  Functions, Log) use the 24×24 `.faq-back`, also with ✕.
 - **Settings** (`openSettings`): position picker (5 zones) + `Functions` · `Theme` · `Reorder` ·
   `Token` · `MCP` · `FAQ` · `Reset` + Back(✕). Width hugs content.
-- **MCP** (`openMcpPanel`): relay status, fixed port 3055, persistent random channel,
-  Connect/Disconnect, Copy channel/config. Auto-connects when enabled; retries every 5 s.
+- **MCP** (`openMcpPanel`): **one row of tiles in `#bar`** (body classes `settings mcp-row`), so the
+  window keeps the toolbar height and only the width changes. Tiles: status (Connect/Disconnect,
+  port and full status in the tooltip), channel (copy), New channel, Access **Read only** (default) /
+  **Edit**, Log, Config (both MCP servers), Help (FAQ
+  → MCP), Back. Persistent CSPRNG channel (26 chars; shorter saved ones are renewed on load).
+  Auto-connects when enabled; retries every 5 s.
+  Every socket command goes through `mcpGate`: `MCP_READ` runs; other commands are refused in read mode;
+  in edit mode `MCP_CONFIRM` commands wait for Allow in the `#mcp-confirm` overlay — a row of toolbar
+  height, ≥460 px wide (60 s → declined). `booster_*` commands (agent functions, see §6) are handled
+  in the UI: `BOOSTER_READ` answer at once; `BOOSTER_CHANGE` need Edit + Allow and are validated
+  before the prompt (`boosterPlan`); `booster_run_function` sends the saved recipe to the sandbox as
+  the internal `booster_run_script`, which the gate refuses when it comes from the socket.
+  The relay (`tools/mcp-socket.mjs`) accepts only no Origin, `null` and `https://*.figma.com`
+  (`MCP_ALLOWED_ORIGINS` adds more) and logs channels masked. See `docs/MCP.md` → Security.
 - **Functions** (`openCreate`, title "Functions"): top = **"Add back removed"** chips (re-add hidden
   built-ins) ; **"Code (JSON)"** button → reveals **Name + Script(JSON)** fields. Select a chip OR
   fill Code, then **"Add function"** (footer). Code buttons get `icon:'code'`, `fn:'__script'`.
@@ -150,25 +174,41 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
 
 ### Window sizing
 - `fitSize()` measures `#bar` and posts `resize {width, height}` (skips if bar hidden).
-- Panels post their own size (FAQ 560×420; MCP 480×355; Settings/Reset/Functions hug content).
+- Panels post their own size (FAQ 560×420; Settings/Reset/MCP row hug content at toolbar height;
+  Functions fits its content).
 - code.ts `resize` handler keeps the previous dimension when one is omitted (never `undefined`).
 
 ### Persistence keys (clientStorage)
 `uiPos`, `lightTheme`, `toolOrder`, `customTools`, `removedTools`, `wfTheme`, `artTaskKey`,
-`masterTarget` (the Pick target: `{id, key, name}`), `mcpSettings` (`{enabled,channel}`).
-**Reset** (`reset-all`) deletes the first six + `masterTarget` + `mcpSettings` and posts defaults back
+`masterTarget` (the Pick target: `{id, key, name}`), `mcpSettings` (`{enabled,channel,mode,pet}`, mode `read`|`edit`, pet `auto`|agent id), `figmaToken`,
+`uiFlags` (one-time notices, e.g. `googleOk`), `hiddenSeed` (see `NEW_HIDDEN_BY_SEED`).
+In the **file** (not clientStorage): `figma.root` pluginData `boosterProject` =
+`{functions, show, hide}` — the project's toolbar set (`project` in ui.html; `isHidden(id)` = project
+show/hide first, then the personal `removedIds`; `agent` (Ask AI) is hidden while MCP is off).
+**Reset** (`reset-all`) deletes the first six + `masterTarget` + `mcpSettings` + `figmaToken` + `uiFlags` and posts defaults back
 to the UI (`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true; MCP → disabled and disconnected).
 
-### Clawd pet (the crab) 🦀
+### Pet: Clawd and the agent pets 🦀
+- **Which pet:** `petAgent()` = the choice in **Settings → Pet** (`openPetPicker`, previews via `petPreview`, saved
+  in `mcpSettings.pet`), or (Auto) the agent on the MCP channel
+  (`petDetected`, from the relay's `{type:'system', message:{agent, source}}` or `booster_hello`),
+  else Claude. Agents: `PET_AGENTS` claude/deepseek/kimi/qwen/chatgpt. All animations go through
+  `petShow(state)` with states `idle · react · pet · expand · collapse · settings`.
+- **Clawd** = `CLAWD_STATES` (templates below). **Other agents** = `window.__BOOSTER_PETS` (filled
+  by `npm run build:pets` from `pets/<agent>/`, see `pets/README.md`). All four pets are original SVG
+  sets in Clawd's style (≤4 colours, Clawd's grid), generated by `pets/make-pets.mjs`, stored gzipped,
+  unpacked by `petUnpack()` into `PET_SVGS` and shown by `svgShow()`. Codex-format sprite sheets are
+  still supported (`sheetShow()`, `SHEET_STATES`) but none is used. An agent without a pet shows Clawd
+  (its tooltip says so).
 - First toolbar block; not draggable; deletable via ✕ (→ appears in Functions add-list as "Clawd").
 - 14 animation **`<template>`s** in `ui.html` (authentic Clawd SVGs, CSS keyframes inside;
   viewBox normalized to `-8 -11 31 30`). Shown one at a time via `clawdShow(tplId)`.
-- Registries + triggers:
-  - `CLAWD_IDLE` (idle-living/sleeping/wake) — random rotation every ~9–14s (`petIdleLoop`).
-  - `CLAWD_REACT` (working-typing/building/builder/wizard) — random on **any tool click** (`petReact`, hooked in `onTool`/`onWrapFix`).
-  - `CLAWD_PET` (eureka/notification/dizzy) — random on **tapping the crab** (`petPlay`).
-  - `CLAWD_EXPAND` = crab-walking (marches right, ×2 fast, ~1s) on **expand**; `CLAWD_COLLAPSE` = going-away on **collapse** (`petGesture`).
-  - `CLAWD_SETTINGS` = working-overheated, shown on **return from Settings** (panel hides the crab while open).
+- `CLAWD_STATES` + triggers:
+  - `idle` (idle-living/sleeping/wake) — random rotation every ~9–14s (`petIdleLoop`).
+  - `react` (working-typing/building/builder/wizard) — random on **any tool click** (`petReact`, hooked in `onTool`/`onWrapFix`).
+  - `pet` (eureka/notification/dizzy) — random on **tapping the pet** (`petPlay`) and when a new agent is detected.
+  - `expand` = crab-walking (marches right, ×2 fast, ~1s) on **expand**; `collapse` = going-away on **collapse** (`petGesture`).
+  - `settings` = working-overheated, shown on **return from Settings** (panel hides the pet while open).
 - **Licensing:** animations adapted from `github.com/marciogranzotto/clawd-tank` (MIT). See
   `THIRD_PARTY_NOTICES.md`. "Clawd" is Anthropic's mascot — MIT doesn't grant brand rights;
   not affiliated with Anthropic. Keep the credit comment in `ui.html` `<head>`.
@@ -225,12 +265,39 @@ to the UI (`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true; MCP → disable
 
 ## 6. Custom "Code" buttons — JSON recipe (no eval)
 
-A Code button stores `script = { ops: [...] }`. `runScript()` runs each op on every selected node
-via `applyScriptOp()` (whitelist — **safe, no eval**). Ops:
+A Code button stores `script = { target?, where?, ops: [...] }`. `runRecipe()` picks the nodes
+(`target`: `selection` (default) · `children` · `descendants`; `where`: `{type, name}` filter; ≤5000
+nodes) and runs each op on each via `applyScriptOp()` (whitelist — **safe, no eval**). Ops:
 `move{dx,dy}` · `pos{x,y}` · `resize{w,h}` · `opacity{value}` · `rotate{deg}` · `corner{value}` ·
 `fill{color,opacity}` · `stroke{color,weight}` · `visible{value}` · `lock{value}` ·
-`rename{name}` (tokens `{w} {h} {i} {name}`) · `text{value}`.
-To add an op: extend `applyScriptOp` (and the `SCRIPT_HINT` string in ui.html).
+`rename{name}` · `text{value}` · `cmd{command,params}` — any MCP command from `executeMcpCommand`.
+Tokens `{w} {h} {x} {y} {i} {id} {name}` in names, texts and cmd params (a param that is exactly
+`"{w}"` etc. becomes a number). A failed step no longer vanishes: `runRecipe` counts failures and
+keeps the first five messages (the toolbar shows the first; an agent gets all).
+
+**Per-file sets.** Agent functions default to `scope: 'project'` (saved in the file's pluginData);
+`allFunctions()` merges personal `customTools` and `project.functions`. Functions panel: **Export**
+copies `{booster:1, functions, show, hide}`, **Import** adds such a set to the file.
+
+**Ask AI / Log.** `renderAskAgent()` queues `agentTasks` with a `get-selection-brief` from the sandbox;
+`booster_get_tasks` / `booster_task_done` (in `BOOSTER_READ`) hand them out and close them. Every
+changing command is recorded by `mcpLogAdd` / `mcpLogDone` (`mcpLogEntries`, 200, session only);
+`openMcpLog()` shows them in the `#faq` panel, a row click posts `focus-nodes`.
+
+**Other tools added with them:** Fill ▸ (`FILL_ACTIONS`, `fillTexts`/`fillValue` in code.ts),
+Translate's offline **Pseudo** language (`pseudoText`), Comp ▸ **Detached** (`dsDetached`) and
+**Unused** (`dsUnused`, deletes only unused local styles on a second press), Audit rule **B07**
+(`contrastFinding`). Translate and Fill write text through `replaceTextKeepingStyles` (styles per
+range) and skip hidden / locked layers (`findTranslatableTextNodes`).
+
+**Agent functions.** `tools/booster-mcp.mjs` gives an agent `booster_join`, `booster_recipe_help`,
+`booster_list_functions`, `booster_save_function`, `booster_remove_function`, `booster_set_toolbar`
+(show/hide built-ins such as 540/Dev/Zero/Grid per project) and `booster_run_function`. Saved
+functions are ordinary `customTools` entries with `id: 'agent-…'`, `by: <agent>`, `description`
+(tooltip). In the UI, `RECIPE_OPS` and `RECIPE_COMMANDS` are the whitelist checked before the person is
+asked; a recipe with a `MCP_CONFIRM` command is flagged in the prompt.
+To add an op: extend `applyScriptOp`, `RECIPE_OPS` and the `SCRIPT_HINT` string in ui.html, and
+`RECIPE_HELP` in `tools/booster-mcp.mjs`.
 
 ---
 

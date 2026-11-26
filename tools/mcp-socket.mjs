@@ -4,6 +4,7 @@
 
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
+import { classify, hintsForPid, pidForPeerPort, rankOf, AGENTS } from './agent-detect.mjs';
 
 const port = Number(process.env.PORT || 3055);
 const host = process.env.HOST || '127.0.0.1';
@@ -12,10 +13,37 @@ const membership = new Map();
 const metadata = new Map();
 const pendingCommands = new Map();
 const isAlive = new Map();
+const peerPorts = new Map();    // socket → remote port, for local (no-Origin) clients only
+const channelAgents = new Map(); // channel → { agent, source }: which AI agent drives it
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error('PORT must be an integer between 1 and 65535');
   process.exit(1);
+}
+
+// Who may open a socket. A browser always sends Origin, and a web page cannot fake it:
+// without this check any open tab could join a channel and drive the plugin.
+// - no Origin: a local non-browser client (the MCP stdio server);
+// - "null": the Figma plugin iframe (sandboxed, opaque origin);
+// - figma.com and its subdomains: Figma itself.
+// Extra origins for debugging: MCP_ALLOWED_ORIGINS="https://a.example,https://b.example".
+const extraOrigins = new Set(
+  (process.env.MCP_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean),
+);
+function originAllowed(origin) {
+  if (origin === undefined || origin === 'null') return true;
+  if (extraOrigins.has(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return url.protocol === 'https:' && (url.hostname === 'figma.com' || url.hostname.endsWith('.figma.com'));
+  } catch (_error) {
+    return false;
+  }
+}
+
+// The channel is the shared secret between the plugin and the agent: never print it whole.
+function maskChannel(channel) {
+  return typeof channel === 'string' && channel.length > 4 ? channel.slice(0, 3) + '…' : '…';
 }
 
 function send(ws, payload) {
@@ -55,10 +83,34 @@ function leave(ws) {
   const clients = channels.get(channel);
   if (!clients) return;
   clients.delete(ws);
-  if (!clients.size) channels.delete(channel);
+  if (channelAgents.get(channel)?.owner === ws) channelAgents.delete(channel);
+  if (!clients.size) { channels.delete(channel); channelAgents.delete(channel); }
   for (const client of clients) {
     send(client, { type: 'system', message: 'A user has left the channel', channel });
   }
+}
+
+// Tell the plugin which agent joined, so it can switch the pet. Stronger signals win.
+// `owner` is the agent's socket: a weaker signal from the same session never overrides a
+// stronger one, but a new agent session (after the old one left) always takes over.
+function announceAgent(channel, found, owner) {
+  if (!found || !AGENTS.includes(found.agent)) return;
+  const known = channelAgents.get(channel);
+  if (known && known.owner === owner && rankOf(known.source) > rankOf(found.source)) return;
+  channelAgents.set(channel, { agent: found.agent, source: found.source, owner });
+  const except = owner;
+  for (const client of channels.get(channel) || []) {
+    if (client !== except) send(client, { type: 'system', message: { agent: found.agent, source: found.source }, channel });
+  }
+  console.log(`Agent on ${maskChannel(channel)}: ${found.agent} (${found.source})`);
+}
+
+async function detectPeerAgent(ws, channel) {
+  try {
+    const pid = await pidForPeerPort(peerPorts.get(ws));
+    if (!pid || membership.get(ws) !== channel) return;
+    announceAgent(channel, classify(await hintsForPid(pid)), ws);
+  } catch (_error) { /* detection is best effort */ }
 }
 
 function validChannel(channel) {
@@ -79,7 +131,7 @@ function register(ws, data) {
     }
   }
   metadata.set(ws, { fileKey, fileName });
-  console.log(`Registered ${fileName} (${fileKey}) on ${channel}`);
+  console.log(`Registered ${fileName} (${fileKey}) on ${maskChannel(channel)}`);
 }
 
 function forwardCommand(ws, data, channel) {
@@ -118,7 +170,7 @@ function forwardCommand(ws, data, channel) {
     return;
   }
 
-  console.log(`Command ${payload.command} on ${channel}`);
+  console.log(`Command ${payload.command} on ${maskChannel(channel)}`);
   pendingCommands.set(payload.id, {
     requester: ws,
     target: payload.targetFileKey || recipients.length === 1 ? recipients[0] : null,
@@ -147,16 +199,21 @@ const httpServer = createServer((req, res) => {
     res.end(JSON.stringify({ files: connectedFiles(channel) }));
     return;
   }
-  res.writeHead(200, {
-    'Content-Type': 'text/plain; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-  });
+  res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end(`Figma Booster MCP WebSocket server running on ${host}:${port}\n`);
 });
-const wss = new WebSocketServer({ server: httpServer });
+const wss = new WebSocketServer({
+  server: httpServer,
+  verifyClient: ({ origin }, done) => {
+    if (originAllowed(origin)) { done(true); return; }
+    console.warn(`Rejected a connection from origin ${origin} (not the Figma plugin). Allow it with MCP_ALLOWED_ORIGINS if this is yours.`);
+    done(false, 403, 'Origin not allowed');
+  },
+});
 
-wss.on('connection', ws => {
+wss.on('connection', (ws, req) => {
   isAlive.set(ws, true);
+  if (req.headers.origin === undefined) peerPorts.set(ws, req.socket.remotePort);
   ws.on('pong', () => isAlive.set(ws, true));
   send(ws, { type: 'system', message: 'Please join a channel to start chatting' });
 
@@ -187,7 +244,18 @@ wss.on('connection', ws => {
       for (const client of clients) {
         if (client !== ws) send(client, { type: 'system', message: 'A new user has joined the channel', channel });
       }
-      console.log(`Client joined ${channel} (${clients.size} connected)`);
+      console.log(`Client joined ${maskChannel(channel)} (${clients.size} connected)`);
+      const known = channelAgents.get(channel);
+      if (known) send(ws, { type: 'system', message: { agent: known.agent, source: known.source }, channel });
+      if (peerPorts.has(ws)) detectPeerAgent(ws, channel);
+      return;
+    }
+
+    if (data.type === 'agent') {
+      // The Booster MCP server reports what it knows from MCP clientInfo and its environment.
+      if (membership.get(ws) === channel && typeof data.agent === 'string') {
+        announceAgent(channel, { agent: data.agent, source: ['explicit', 'model', 'client'].includes(data.source) ? data.source : 'client' }, ws);
+      }
       return;
     }
 
@@ -222,7 +290,7 @@ wss.on('connection', ws => {
     }
   });
 
-  ws.on('close', () => leave(ws));
+  ws.on('close', () => { leave(ws); peerPorts.delete(ws); });
   ws.on('error', error => {
     console.error('WebSocket client error:', error.message);
     rejectPendingForSocket(ws, `Figma plugin connection error: ${error.message}`);

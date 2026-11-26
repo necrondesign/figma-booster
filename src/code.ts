@@ -1417,6 +1417,136 @@ async function bulkSwapToTarget(): Promise<void> {
   sendStatus(`Swapped ${count} instance(s) → ${target.name}`, count > 0 ? "success" : "error");
 }
 
+// ─── Fill ▸ sample content (generated here, nothing is fetched) ───
+
+const FILL_DATA = {
+  ruFirst: ["Анна", "Иван", "Мария", "Алексей", "Ольга", "Дмитрий", "Екатерина", "Сергей", "Наталья", "Павел", "Юлия", "Артём"],
+  // Surnames by gender, in the same order as ruFirst (even index = female).
+  ruLastF: ["Иванова", "Кузнецова", "Соколова", "Новикова", "Волкова", "Морозова"],
+  ruLastM: ["Смирнов", "Попов", "Лебедев", "Морозов", "Фёдоров", "Козлов"],
+  enFirst: ["Emma", "Liam", "Olivia", "Noah", "Ava", "Lucas", "Mia", "Ethan", "Sofia", "Leo", "Chloe", "Jack"],
+  enLast: ["Smith", "Johnson", "Brown", "Taylor", "Wilson", "Clark", "Lewis", "Walker", "Hall", "Young"],
+  ruMonths: ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"],
+  enMonths: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
+  ruText: "Быстрый способ проверить макет на живом тексте без лишних правок и долгих согласований",
+  enText: "A quick way to check the layout with real-looking copy before the final texts arrive",
+  translit: { "Анна": "anna", "Иван": "ivan", "Мария": "maria", "Алексей": "alexey", "Ольга": "olga", "Дмитрий": "dmitry", "Екатерина": "ekaterina", "Сергей": "sergey", "Наталья": "natalia", "Павел": "pavel", "Юлия": "julia", "Артём": "artem" } as Record<string, string>,
+};
+
+function fillValue(kind: string, original: string, i: number): string {
+  const ru = /[А-Яа-яЁё]/.test(original);
+  const pick = <T>(a: T[], k: number): T => a[k % a.length];
+  const rnd = (n: number) => Math.floor(Math.random() * n);
+  const group = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ru ? "\u00a0" : ",");
+  switch (kind) {
+    case "names": {
+      const k = i * 7 + rnd(5);
+      if (!ru) return pick(FILL_DATA.enFirst, k) + " " + pick(FILL_DATA.enLast, k + 3);
+      const idx = k % FILL_DATA.ruFirst.length;
+      return FILL_DATA.ruFirst[idx] + " " + pick(idx % 2 === 0 ? FILL_DATA.ruLastF : FILL_DATA.ruLastM, k + 3);
+    }
+    case "numbers": {
+      const digits = (original.match(/\d/g) || []).length;
+      const max = digits ? Math.pow(10, Math.min(digits, 7)) : 10000;
+      return group(rnd(max));
+    }
+    case "prices": {
+      const v = (rnd(4990) + 10) * (rnd(2) ? 1 : 10);
+      return ru ? group(v) + "\u00a0₽" : "$" + group(v) + (rnd(2) ? ".99" : "");
+    }
+    case "dates": {
+      const d = new Date(Date.now() + (rnd(60) - 30) * 86400000);
+      return ru ? d.getDate() + " " + FILL_DATA.ruMonths[d.getMonth()] + " " + d.getFullYear()
+        : FILL_DATA.enMonths[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear();
+    }
+    case "emails": {
+      const k = i * 5 + rnd(7);
+      const first = ru ? FILL_DATA.translit[pick(FILL_DATA.ruFirst, k)] : pick(FILL_DATA.enFirst, k).toLowerCase();
+      return first + "." + (rnd(90) + 10) + "@example.com";
+    }
+    default: { // text of about the original length
+      const base = ru ? FILL_DATA.ruText : FILL_DATA.enText;
+      const want = Math.max(3, original.length);
+      let out = "";
+      while (out.length < want) out += (out ? " " : "") + base;
+      out = out.slice(0, want).replace(/\s+\S*$/, "");
+      return out ? out.charAt(0).toUpperCase() + out.slice(1) : base.split(" ")[0];
+    }
+  }
+}
+
+async function fillTexts(kind: string): Promise<void> {
+  const nodes = findTranslatableTextNodes(figma.currentPage.selection);
+  if (!nodes.length) { sendStatus("No visible, unlocked text layers", "error"); return; }
+  let done = 0, failed = 0;
+  for (let i = 0; i < nodes.length; i++) {
+    try { await replaceTextKeepingStyles(nodes[i], fillValue(kind, nodes[i].characters, i)); done++; }
+    catch (_e) { failed++; }
+  }
+  sendStatus(`Filled ${done} text layer(s)` + (failed ? ` · ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
+}
+
+// ─── Comp ▸ Detached / Unused: design-system cleanup ───
+
+// Frames that used to be instances (detached), in the selection or on the page.
+async function dsDetached(): Promise<void> {
+  const sel = figma.currentPage.selection;
+  const roots: ReadonlyArray<SceneNode> = sel.length ? sel : figma.currentPage.children;
+  const found: FrameNode[] = [];
+  for (const r of roots) {
+    if (r.type === "FRAME" && (r as FrameNode).detachedInfo) found.push(r as FrameNode);
+    if ("findAllWithCriteria" in r) {
+      for (const f of (r as ChildrenMixin).findAllWithCriteria({ types: ["FRAME"] })) if ((f as FrameNode).detachedInfo) found.push(f as FrameNode);
+    }
+  }
+  if (!found.length) { sendStatus(sel.length ? "No detached instances in the selection" : "No detached instances on this page", "success"); return; }
+  const lib = found.filter((f) => f.detachedInfo && f.detachedInfo.type === "library").length;
+  figma.currentPage.selection = found.slice(0, 500);
+  figma.viewport.scrollAndZoomIntoView(found.slice(0, 500));
+  sendStatus(`${found.length} detached instance(s) selected — ${found.length - lib} from local components, ${lib} from libraries`, "success");
+}
+
+let dsUnusedArmed: { until: number; styleIds: string[] } | null = null;
+
+// Local components without instances and local styles nobody uses. Components are only
+// reported and selected (a library file keeps unused ones on purpose); unused styles can be
+// deleted with a second press within 10 s.
+async function dsUnused(): Promise<void> {
+  const now = Date.now();
+  if (dsUnusedArmed && now <= dsUnusedArmed.until) {
+    let removed = 0;
+    for (const id of dsUnusedArmed.styleIds) {
+      const st = await figma.getStyleByIdAsync(id);
+      if (st && !st.remote) { try { st.remove(); removed++; } catch (_e) { /* keep going */ } }
+    }
+    dsUnusedArmed = null;
+    sendStatus(`Deleted ${removed} unused local style(s) — Cmd+Z brings them back`, "success");
+    return;
+  }
+  sendStatus("Looking for unused components and styles…", "");
+  const unusedComps: SceneNode[] = [];
+  const all = figma.root.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+  for (const node of all) {
+    if (node.type === "COMPONENT" && node.parent && node.parent.type === "COMPONENT_SET") continue; // judged with its set
+    const variants = node.type === "COMPONENT_SET" ? (node.children as ComponentNode[]) : [node as ComponentNode];
+    let used = false;
+    for (const v of variants) { if ((await v.getInstancesAsync()).length) { used = true; break; } }
+    if (!used) unusedComps.push(node as SceneNode);
+  }
+  const styles: BaseStyle[] = [
+    ...(await figma.getLocalPaintStylesAsync()), ...(await figma.getLocalTextStylesAsync()),
+    ...(await figma.getLocalEffectStylesAsync()), ...(await figma.getLocalGridStylesAsync()),
+  ];
+  const unusedStyles: BaseStyle[] = [];
+  for (const st of styles) { if (!(await st.getStyleConsumersAsync()).length) unusedStyles.push(st); }
+  const here = unusedComps.filter((n) => { let p: BaseNode | null = n.parent; while (p && p.type !== "PAGE") p = p.parent; return p && p.id === figma.currentPage.id; });
+  if (here.length) { figma.currentPage.selection = here; figma.viewport.scrollAndZoomIntoView(here); }
+  if (!unusedComps.length && !unusedStyles.length) { sendStatus("No unused local components or styles", "success"); return; }
+  if (unusedStyles.length) dsUnusedArmed = { until: now + 10000, styleIds: unusedStyles.map((st) => st.id) };
+  sendStatus(`Unused: ${unusedComps.length} component(s) (${here.length} on this page, selected), ${unusedStyles.length} style(s).` +
+    (unusedStyles.length ? " Press Unused again within 10 s to delete the styles; components are kept." : ""), unusedStyles.length ? "error" : "success");
+}
+
 // ─── Custom JSON "recipe" scripts ────────────────────────────────
 
 function hexToRgb(hex: string): RGB {
@@ -1435,8 +1565,29 @@ function fillTemplate(s: string, node: SceneNode, i: number, origName: string): 
   return String(s == null ? "" : s)
     .replace(/\{w\}/g, String(Math.round(node.width)))
     .replace(/\{h\}/g, String(Math.round(node.height)))
+    .replace(/\{x\}/g, String(Math.round(node.x)))
+    .replace(/\{y\}/g, String(Math.round(node.y)))
     .replace(/\{i\}/g, String(i))
+    .replace(/\{id\}/g, node.id)
     .replace(/\{name\}/g, origName);
+}
+
+// Params of a recipe's "cmd" op: placeholders filled in every string, and a string that is
+// exactly "{w}", "{h}", "{x}", "{y}" or "{i}" becomes a number.
+function fillParams(v: any, node: SceneNode, i: number, origName: string, depth = 0): any {
+  if (depth > 6) return v;
+  if (typeof v === "string") {
+    const whole = v.match(/^\{(w|h|x|y|i)\}$/);
+    if (whole) return Number(fillTemplate(v, node, i, origName));
+    return fillTemplate(v, node, i, origName);
+  }
+  if (Array.isArray(v)) return v.map((x) => fillParams(x, node, i, origName, depth + 1));
+  if (v && typeof v === "object") {
+    const out: any = {};
+    for (const k of Object.keys(v)) out[k] = fillParams(v[k], node, i, origName, depth + 1);
+    return out;
+  }
+  return v;
 }
 
 async function applyScriptOp(node: any, op: any, i: number, origName: string): Promise<void> {
@@ -1452,24 +1603,68 @@ async function applyScriptOp(node: any, op: any, i: number, origName: string): P
     case "fill":    if ("fills" in node) node.fills = [{ type: "SOLID", color: hexToRgb(op.color), opacity: op.opacity != null ? clamp01(Number(op.opacity)) : 1 }]; break;
     case "stroke":  if ("strokes" in node) { node.strokes = [{ type: "SOLID", color: hexToRgb(op.color) }]; if (op.weight != null && "strokeWeight" in node) node.strokeWeight = Number(op.weight); } break;
     case "rename":  node.name = fillTemplate(op.name, node as SceneNode, i, origName); break;
-    case "text":    if (node.type === "TEXT") { const f = (node as TextNode).fontName; if (f !== figma.mixed) { await figma.loadFontAsync(f as FontName); (node as TextNode).characters = String(op.value == null ? "" : op.value); } } break;
+    case "text":    if (node.type === "TEXT") { const f = (node as TextNode).fontName; if (f !== figma.mixed) { await figma.loadFontAsync(f as FontName); (node as TextNode).characters = fillTemplate(op.value, node as SceneNode, i, origName); } } break;
+    // Any MCP command, on this node: recipes reuse the 43 commands instead of new code.
+    case "cmd":     await executeMcpCommand(String(op.command || ""), fillParams(op.params || {}, node as SceneNode, i, origName)); break;
+    default:        throw new Error(`Unknown op "${op && op.op}"`);
   }
 }
 
-async function runScript(script: any): Promise<void> {
+const RECIPE_MAX_NODES = 5000;
+
+function recipeMatches(node: SceneNode, where: any): boolean {
+  if (!where || typeof where !== "object") return true;
+  if (where.type) {
+    const types = (Array.isArray(where.type) ? where.type : [where.type]).map((t: any) => String(t).toUpperCase());
+    if (!types.includes(node.type)) return false;
+  }
+  if (where.name && !node.name.toLowerCase().includes(String(where.name).toLowerCase())) return false;
+  return true;
+}
+
+// The nodes a recipe works on: the selection, its children or everything inside it.
+function recipeTargets(script: any): SceneNode[] {
   const sel = [...figma.currentPage.selection];
-  if (sel.length === 0) { sendStatus("Select objects", "error"); return; }
+  let nodes: SceneNode[] = [];
+  if (script.target === "children") {
+    for (const n of sel) if ("children" in n) nodes.push(...((n as any).children as SceneNode[]));
+  } else if (script.target === "descendants") {
+    for (const n of sel) if ("findAll" in n) nodes.push(...((n as any).findAll(() => true) as SceneNode[]));
+  } else nodes = sel;
+  return nodes.filter((n) => recipeMatches(n, script.where)).slice(0, RECIPE_MAX_NODES);
+}
+
+// Runs a recipe and reports what happened; the first errors are kept, so an agent can fix them.
+async function runRecipe(script: any): Promise<{ nodes: number; ops: number; failed: number; errors: string[] }> {
   const ops = script && Array.isArray(script.ops) ? script.ops : null;
-  if (!ops || ops.length === 0) { sendStatus("Script has no ops", "error"); return; }
-  let i = 0;
-  for (const node of sel) {
+  if (!ops || ops.length === 0) throw new Error("The recipe has no ops");
+  if (figma.currentPage.selection.length === 0) throw new Error("Select objects first");
+  const nodes = recipeTargets(script);
+  if (nodes.length === 0) throw new Error("Nothing in the selection matches the recipe's target and filter");
+  let i = 0, failed = 0;
+  const errors: string[] = [];
+  for (const node of nodes) {
     i++;
     const origName = node.name;
     for (const op of ops) {
-      try { await applyScriptOp(node, op, i, origName); } catch (_e) {}
+      try { await applyScriptOp(node, op, i, origName); }
+      catch (e) {
+        failed++;
+        if (errors.length < 5) errors.push(`${op && op.op === "cmd" ? op.command : op && op.op} on ${origName}: ${e instanceof Error ? e.message : String(e)}`);
+      }
     }
   }
-  sendStatus(`Ran ${ops.length} ops on ${sel.length}`, "success");
+  return { nodes: nodes.length, ops: ops.length, failed, errors };
+}
+
+async function runScript(script: any): Promise<void> {
+  try {
+    const r = await runRecipe(script);
+    if (r.failed) sendStatus(`Ran on ${r.nodes} · ${r.failed} step(s) failed: ${r.errors[0]}`, "error");
+    else sendStatus(`Ran ${r.ops} op(s) on ${r.nodes}`, "success");
+  } catch (e) {
+    sendStatus(e instanceof Error ? e.message : String(e), "error");
+  }
 }
 
 // ─── Custom user buttons: JSON "Code" scripts ────────────────────
@@ -1513,16 +1708,51 @@ function repositionUI(pos: string): void {
 
 // ─── Translator helpers ──────────────────────────────────────────
 
-function findAllTextNodes(nodes: ReadonlyArray<SceneNode>): TextNode[] {
-  let result: TextNode[] = [];
+// Does the selection contain any text? Stops at the first one: the UI only needs yes/no,
+// and collecting every text node of a big frame on each selection change was the main lag.
+function hasTextNode(nodes: ReadonlyArray<SceneNode>): boolean {
   for (const node of nodes) {
-    if (node.type === "TEXT") {
-      result.push(node);
-    } else if ("children" in node) {
-      result = result.concat(findAllTextNodes((node as ChildrenMixin & SceneNode).children as SceneNode[]));
-    }
+    if (node.type === "TEXT") return true;
+    if ("findOne" in node && (node as ChildrenMixin).findOne((n) => n.type === "TEXT")) return true;
   }
-  return result;
+  return false;
+}
+
+// Text layers Translate may change: visible and unlocked, inside visible, unlocked parents.
+function findTranslatableTextNodes(nodes: ReadonlyArray<SceneNode>, out: TextNode[] = []): TextNode[] {
+  for (const node of nodes) {
+    if (!node.visible || node.locked) continue;
+    if (node.type === "TEXT") out.push(node);
+    else if ("children" in node) findTranslatableTextNodes((node as ChildrenMixin & SceneNode).children as SceneNode[], out);
+  }
+  return out;
+}
+
+// Replaces a text layer's characters and keeps mixed styling: each run of font, size and
+// colour is mapped onto the same relative stretch of the new text.
+async function replaceTextKeepingStyles(node: TextNode, text: string): Promise<void> {
+  const oldLen = node.characters.length;
+  const segs = oldLen
+    ? node.getStyledTextSegments(["fontName", "fontSize", "fills"])
+    : [];
+  const fonts = new Map<string, FontName>();
+  for (const sg of segs) fonts.set(sg.fontName.family + "\u0000" + sg.fontName.style, sg.fontName);
+  if (node.fontName !== figma.mixed) fonts.set("base", node.fontName as FontName);
+  await Promise.all([...fonts.values()].map((f) => figma.loadFontAsync(f)));
+  node.characters = text;
+  const newLen = text.length;
+  if (segs.length < 2 || !newLen) return;
+  for (let i = 0; i < segs.length; i++) {
+    const sg = segs[i];
+    const start = Math.round((sg.start / oldLen) * newLen);
+    const end = i === segs.length - 1 ? newLen : Math.round((sg.end / oldLen) * newLen);
+    if (end <= start) continue;
+    try {
+      node.setRangeFontName(start, end, sg.fontName);
+      node.setRangeFontSize(start, end, sg.fontSize);
+      node.setRangeFills(start, end, sg.fills as Paint[]);
+    } catch (_e) { /* a style the range cannot take: keep what Figma applied */ }
+  }
 }
 
 function sendSelectionInfo() {
@@ -1532,7 +1762,7 @@ function sendSelectionInfo() {
   const hasFrames = sel.some((n) => n.type === "FRAME" || n.type === "COMPONENT" || n.type === "INSTANCE");
   const allDark = count > 0 && sel.every((n) => n.name.endsWith(" — Dark"));
   const hasAny = count > 0;
-  const textCount = findAllTextNodes(sel).length;
+  const textCount = hasTextNode(sel) ? 1 : 0; // the UI only checks textCount > 0
 
   figma.ui.postMessage({
     type: "selection-info",
@@ -1634,6 +1864,7 @@ const AUDIT_TITLES: Record<string, string> = {
   B04: "Градиент без переменной",
   B05: "Цвет иконки без переменной",
   B06: "Цвет тени без переменной",
+  B07: "Низкий контраст текста",
 };
 
 // Одна строка на весь комментарий: в чём суть правила. Дальше идёт список слоёв.
@@ -1666,6 +1897,7 @@ const AUDIT_WHAT: Record<string, string> = {
   B04: "Цвета в градиенте заданы вручную: ни один стоп не привязан к переменной библиотеки. Правило R08 смотрит только сплошные заливки и градиенты не разбирает вовсе.",
   B05: "Заливка векторной фигуры задана вручную. R08 векторы не разбирает, хотя цвет иконки сравнивается на прогоне так же, как любой другой.",
   B06: "Цвет тени или свечения задан вручную. Эффекты не разбирает ни одно правило чек-листа, а в экспорт они попадают.",
+  B07: "Текст читается плохо: контраст с фоном ниже WCAG AA — 4.5:1 для обычного текста и 3:1 для крупного (от 24 px или от 18.66 px жирным).",
 };
 
 // Рекомендация — что именно сделать. Попадает в комментарий отдельной строкой.
@@ -1697,6 +1929,7 @@ const AUDIT_HINTS: Record<string, string> = {
   B04: "привяжите каждый стоп градиента к токену дизайн-системы — стоп держит свою переменную отдельно от заливки.",
   B05: "привяжите заливку иконки к токену; если иконка приходит из библиотеки, проверьте, что цвет задан в самом компоненте, а не переопределён здесь.",
   B06: "привяжите цвет эффекта к токену или вынесите эффект в стиль библиотеки.",
+  B07: "возьмите более тёмный (или на тёмном фоне — более светлый) токен текста; если цвет задан намеренно для неактивного состояния, оставьте как есть.",
   B03: "проверьте написание. Если слово правильное и просто редкое — продуктовое название, имя, сленг — используйте его в макетах ещё раз, и правило замолчит.",
 };
 
@@ -1969,6 +2202,94 @@ function suggestedName(n: SceneNode): string | null {
   return null;
 }
 
+// ── B07: WCAG contrast of a text over the nearest opaque solid background ──
+function relLum(c: RGB): number {
+  const ch = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+  return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+}
+function contrastRatio(a: RGB, b: RGB): number {
+  const la = relLum(a), lb = relLum(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+function boxOf(n: SceneNode): Rect | null { return ((n as any).absoluteBoundingBox as Rect) || null; }
+function covers(outer: Rect | null, inner: Rect | null): boolean {
+  return !!outer && !!inner && outer.x <= inner.x + 0.5 && outer.y <= inner.y + 0.5 &&
+    outer.x + outer.width >= inner.x + inner.width - 0.5 && outer.y + outer.height >= inner.y + inner.height - 0.5;
+}
+// The node's own background as one opaque colour; null = none; "unknown" = image, gradient,
+// transparency or anything we cannot judge (then the rule stays silent).
+function opaqueFill(n: SceneNode): RGB | null | "unknown" {
+  const fills = (n as any).fills;
+  if (fills === figma.mixed) return "unknown";
+  if (!Array.isArray(fills)) return null;
+  const vis = (fills as Paint[]).filter((p) => p.visible !== false && (p.opacity === undefined || p.opacity > 0));
+  if (!vis.length) return null;
+  const top = vis[vis.length - 1];
+  if (top.type !== "SOLID") return "unknown";
+  const nodeOpacity = typeof (n as any).opacity === "number" ? (n as any).opacity : 1;
+  if ((top.opacity !== undefined && top.opacity < 0.99) || nodeOpacity < 0.99) return "unknown";
+  return (top as SolidPaint).color;
+}
+function backgroundUnder(text: SceneNode, root: SceneNode): RGB | null {
+  const tb = boxOf(text);
+  let cur: SceneNode = text;
+  for (let depth = 0; depth < 40; depth++) {
+    const parent = cur.parent as (SceneNode & ChildrenMixin) | null;
+    if (!parent || !("children" in parent)) return null;
+    const idx = parent.children.indexOf(cur);
+    for (let i = idx - 1; i >= 0; i--) {             // siblings below, nearest first
+      const sib = parent.children[i];
+      if (!sib.visible || !covers(boxOf(sib), tb)) continue;
+      const f = opaqueFill(sib);
+      if (f === "unknown") return null;
+      if (f) return f;
+    }
+    const own = opaqueFill(parent as SceneNode);
+    if (own === "unknown") return null;
+    if (own && covers(boxOf(parent as SceneNode), tb)) return own;
+    if ((parent as SceneNode).id === root.id) return null;
+    cur = parent as SceneNode;
+  }
+  return null;
+}
+function hexToRgb01(hex: string): RGB | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+}
+function contrastFinding(n: TextNode, root: SceneNode, tokens: TokenMap): { text: string; hint?: string } | null {
+  if (n.fills === figma.mixed || !Array.isArray(n.fills)) return null;
+  const vis = (n.fills as Paint[]).filter((p) => p.visible !== false);
+  if (vis.length !== 1 || vis[0].type !== "SOLID") return null;
+  const paint = vis[0] as SolidPaint;
+  const alpha = (paint.opacity === undefined ? 1 : paint.opacity) * (typeof n.opacity === "number" ? n.opacity : 1);
+  if (alpha < 0.05) return null;
+  const bg = backgroundUnder(n, root);
+  if (!bg) return null;
+  const fg: RGB = { r: paint.color.r * alpha + bg.r * (1 - alpha), g: paint.color.g * alpha + bg.g * (1 - alpha), b: paint.color.b * alpha + bg.b * (1 - alpha) };
+  const size = n.fontSize === figma.mixed ? 0 : (n.fontSize as number);
+  const weight = n.fontWeight === figma.mixed ? 400 : (n.fontWeight as number);
+  if (!size) return null;
+  const large = size >= 24 || (size >= 18.66 && weight >= 700);
+  const need = large ? 3 : 4.5;
+  const ratio = contrastRatio(fg, bg);
+  if (ratio >= need) return null;
+  // Nearest library colour that passes on this background.
+  let best: { name: string; d: number } | null = null;
+  tokens.byHex.forEach((ids, key) => {
+    const c = hexToRgb01(key.split("@")[0]);
+    if (!c || !/@FF$/i.test(key) || contrastRatio(c, bg) < need) return;
+    const d = (c.r - paint.color.r) ** 2 + (c.g - paint.color.g) ** 2 + (c.b - paint.color.b) ** 2;
+    if (!best || d < best.d) best = { name: tokens.nameById.get(ids[0]) || key, d };
+  });
+  const found = best as { name: string; d: number } | null;
+  return {
+    text: `Контраст ${ratio.toFixed(1)}:1 у "${n.name}" (${Math.round(size)} px), нужно ${need}:1.`,
+    hint: found ? `ближайший токен с нужным контрастом: "${found.name}"` : undefined,
+  };
+}
+
 async function auditNode(root: SceneNode, tokens: TokenMap, ctx: AuditCtx): Promise<Finding[]> {
   const out: Finding[] = [];
   const push = (rule: string, severity: Finding["severity"], text: string, n: SceneNode, hint?: string, fix?: AuditFix) =>
@@ -2014,6 +2335,11 @@ async function auditNode(root: SceneNode, tokens: TokenMap, ctx: AuditCtx): Prom
     if (n !== root && n.visible === false) {
       if (!insideInstance) push("R16", "warn", `Слой "${n.name}" снят глазом.`, n);
       return;
+    }
+
+    if (n.type === "TEXT" && !insideInstance) {
+      const c = contrastFinding(n as TextNode, root, tokens);
+      if (c) push("B07", "warn", c.text, n, c.hint);
     }
 
     const paintGroups: Array<{ target: "fills" | "strokes"; list: any; styleId: any }> = [
@@ -3633,6 +3959,8 @@ async function stripThemedCounts(st: StripStats): Promise<{ tokens: number; bind
   return { tokens, bindings };
 }
 
+let stylesDeleteArmed: { until: number; page: string } | null = null;
+
 async function stylesDelete(): Promise<void> {
   resetStylesCaches();
   const scope = collectStylesScope();
@@ -3650,6 +3978,17 @@ async function stylesDelete(): Promise<void> {
     if (i % 300 === 299) await stylesYield();
   }
   if (!nodeIds.length) { sendStatus("Nothing to detach", ""); return; }
+  // Nothing selected = the whole page. That is easy to do by accident, so the first press only
+  // counts and the second one within 10 s detaches.
+  if (figma.currentPage.selection.length === 0) {
+    const now = Date.now();
+    if (!stylesDeleteArmed || now > stylesDeleteArmed.until || stylesDeleteArmed.page !== figma.currentPage.id) {
+      stylesDeleteArmed = { until: now + 10000, page: figma.currentPage.id };
+      sendStatus(`Nothing selected: ${nodeIds.length} layer(s) on this page would lose their colour bindings. Press Delete again within 10 s to do it.`, "error");
+      return;
+    }
+  }
+  stylesDeleteArmed = null;
 
   // Pass 2: the writes, inside one undo step with a version saved first.
   await stylesBeginWrite("Booster · Styles Delete — before");
@@ -4142,6 +4481,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
         type: "mcp-settings",
         enabled: !!saved.enabled,
         channel: saved.channel || "",
+        mode: saved.mode === "edit" ? "edit" : "read",
+        pet: typeof saved.pet === "string" ? saved.pet : "auto",
         port: 3055,
       });
       break;
@@ -4151,6 +4492,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       await figma.clientStorage.setAsync("mcpSettings", {
         enabled: !!m.enabled,
         channel: String(m.channel || ""),
+        mode: m.mode === "edit" ? "edit" : "read",
+        pet: ["auto", "claude", "deepseek", "kimi", "qwen", "chatgpt"].includes(m.pet) ? m.pet : "auto",
       });
       break;
     }
@@ -4162,7 +4505,10 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       const m = msg as any;
       if (m.targetFileKey && m.targetFileKey !== figma.fileKey) return;
       try {
-        const result = await executeMcpCommand(m.command, m.params);
+        // booster_run_script: a toolbar function an agent asked to run (the UI checked Access).
+        const result = m.command === "booster_run_script"
+          ? await runRecipe(m.params && m.params.script)
+          : await executeMcpCommand(m.command, m.params);
         figma.ui.postMessage({ type: "command-result", id: m.id, result });
       } catch (error) {
         figma.ui.postMessage({
@@ -4261,6 +4607,62 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       const commentsFailed = !!(m.failed || m.left || m.error);
       sendStatus("Comments — " + (bits.length ? bits.join(" · ") : "nothing to add"),
         commentsFailed ? "error" : m.posted ? "success" : "", false, commentsFailed);
+      break;
+    }
+    // The project set: toolbar functions and shown / hidden buttons stored in this Figma file.
+    case "get-project": {
+      let project: any = null;
+      try { project = JSON.parse(figma.root.getPluginData("boosterProject") || "null"); } catch (_e) { project = null; }
+      figma.ui.postMessage({ type: "project", project });
+      break;
+    }
+    case "save-project": {
+      const raw = JSON.stringify((msg as any).project || {});
+      if (raw.length > 100000) { sendStatus("This file's function set is over 100 KB — not saved", "error"); break; }
+      figma.root.setPluginData("boosterProject", raw);
+      break;
+    }
+    // A short description of the selection for a task the person gives the agent.
+    case "fill-names": case "fill-numbers": case "fill-prices": case "fill-dates": case "fill-emails": case "fill-text":
+      await fillTexts(String((msg as any).type).slice(5));
+      break;
+    case "ds-detached":
+      await dsDetached();
+      break;
+    case "ds-unused":
+      await dsUnused();
+      break;
+    case "get-selection-brief": {
+      const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({
+        id: n.id, name: n.name, type: n.type, width: Math.round(n.width), height: Math.round(n.height),
+      }));
+      figma.ui.postMessage({ type: "selection-brief", nodes, page: figma.currentPage.name });
+      break;
+    }
+    // Activity log → select the layers a command touched (on their page) and zoom to them.
+    case "focus-nodes": {
+      const ids = Array.isArray((msg as any).ids) ? ((msg as any).ids as string[]).slice(0, 50) : [];
+      const found: SceneNode[] = [];
+      for (const id of ids) {
+        const n = await figma.getNodeByIdAsync(String(id));
+        if (n && !n.removed && "visible" in n) found.push(n as SceneNode); // scene nodes only
+      }
+      if (!found.length) { sendStatus("Those layers no longer exist", "error"); break; }
+      let page: BaseNode | null = found[0].parent;
+      while (page && page.type !== "PAGE") page = page.parent;
+      if (page && page.id !== figma.currentPage.id) await figma.setCurrentPageAsync(page as PageNode);
+      const here = found.filter((n) => { let p: BaseNode | null = n.parent; while (p && p.type !== "PAGE") p = p.parent; return p && p.id === figma.currentPage.id; });
+      figma.currentPage.selection = here;
+      figma.viewport.scrollAndZoomIntoView(here);
+      break;
+    }
+    case "get-ui-flags":
+      figma.ui.postMessage({ type: "ui-flags", flags: (await figma.clientStorage.getAsync("uiFlags")) || {} });
+      break;
+    case "set-ui-flag": {
+      const flags = (await figma.clientStorage.getAsync("uiFlags")) || {};
+      const k = String((msg as any).key || "");
+      if (/^[a-zA-Z]{1,32}$/.test(k)) { flags[k] = !!(msg as any).value; await figma.clientStorage.setAsync("uiFlags", flags); }
       break;
     }
     case "get-figma-token":
@@ -4405,6 +4807,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       await figma.clientStorage.deleteAsync("wfTheme");
       await figma.clientStorage.deleteAsync("masterTarget");
       await figma.clientStorage.deleteAsync("mcpSettings");
+      await figma.clientStorage.deleteAsync("figmaToken"); // a reset must not leave a credential behind
+      await figma.clientStorage.deleteAsync("uiFlags");
       uiPos = "center";
       figma.ui.postMessage({ type: "pos", pos: uiPos });
       figma.ui.postMessage({ type: "theme", light: false });
@@ -4414,6 +4818,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       figma.ui.postMessage({ type: "wf", on: true });
       figma.ui.postMessage({ type: "mcp-settings", enabled: false, channel: "", port: 3055 });
       repositionUI(uiPos);
+      figma.ui.postMessage({ type: "figma-token", has: false });
+      figma.ui.postMessage({ type: "ui-flags", flags: {} });
       figma.notify("Settings reset to default");
       break;
     case "set-pos":
@@ -4434,9 +4840,11 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       break;
     }
     case "run-translation": {
-      const textNodes = findAllTextNodes(figma.currentPage.selection);
+      // Hidden and locked layers are skipped: they are not what the person sees or may change.
+      const textNodes = findTranslatableTextNodes(figma.currentPage.selection)
+        .filter((n) => /[A-Za-zÀ-￿]/.test(n.characters)); // empty and number-only layers stay as they are
       if (textNodes.length === 0) {
-        sendStatus("No text layers", "error");
+        sendStatus("No visible, unlocked text layers", "error");
         break;
       }
       const payload = textNodes.map((n) => ({ id: n.id, text: n.characters }));
@@ -4452,17 +4860,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
         const results = (msg as any).results as Array<{ id: string; translatedText: string }>;
         for (const item of results) {
           const node = await figma.getNodeByIdAsync(item.id);
-          if (node && node.type === "TEXT") {
-            const textNode = node as TextNode;
-            let fontToLoad = textNode.fontName;
-            if (fontToLoad === figma.mixed) {
-              fontToLoad = textNode.getRangeFontName(0, 1) as FontName;
-              await figma.loadFontAsync(fontToLoad);
-              textNode.setRangeFontName(0, textNode.characters.length, fontToLoad);
-            } else {
-              await figma.loadFontAsync(fontToLoad);
-            }
-            textNode.characters = item.translatedText;
+          if (node && node.type === "TEXT" && !node.locked) {
+            await replaceTextKeepingStyles(node as TextNode, item.translatedText);
           }
         }
         figma.ui.postMessage({ type: "apply-data-success" });
