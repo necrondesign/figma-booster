@@ -135,11 +135,13 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
 ### Panels (replace `#bar`; each "back" returns to **Settings**)
 - **Row patterns (keep them):** every button is a `tool-btn` 64×50 (icon top-left, label bottom-left);
   back / close is `backButton(kind, onclick, title)` → `.back-btn`, a copy of the expand/collapse
-  `.arrow-btn` (22×50, transparent, muted, 16 px stroke icon) — `'close'` (✕) returns to the
-  toolbar, `'back'` (‹) goes one level up (Settings, languages);
+  `.arrow-btn` (22×50, transparent, muted, 16 px stroke icon) with the ✕ icon (`CLOSE_SVG`) —
+  `'close'` returns to the toolbar, `'back'` goes one level up (Settings, languages), same icon.
+  ✕ is the only close/back icon in the plugin, panel headers (`.faq-back`) included; only the
+  expand / collapse arrow keeps its chevron;
   a text field in a row is `.bar-input` (50 px high, `--btn` fill, 6 px radius, blue focus border).
   Answer buttons (Yes/No, Allow/Decline, Save/Clear) keep their labels. Panels with a header (FAQ,
-  Functions, Log) use the 24×24 `.faq-back`.
+  Functions, Log) use the 24×24 `.faq-back`, also with ✕.
 - **Settings** (`openSettings`): position picker (5 zones) + `Functions` · `Theme` · `Reorder` ·
   `Token` · `MCP` · `FAQ` · `Reset` + Back(✕). Width hugs content.
 - **MCP** (`openMcpPanel`): **one row of tiles in `#bar`** (body classes `settings mcp-row`), so the
