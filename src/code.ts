@@ -1486,6 +1486,67 @@ async function fillTexts(kind: string): Promise<void> {
   sendStatus(`Filled ${done} text layer(s)` + (failed ? ` · ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
 }
 
+// ─── Comp ▸ Detached / Unused: design-system cleanup ───
+
+// Frames that used to be instances (detached), in the selection or on the page.
+async function dsDetached(): Promise<void> {
+  const sel = figma.currentPage.selection;
+  const roots: ReadonlyArray<SceneNode> = sel.length ? sel : figma.currentPage.children;
+  const found: FrameNode[] = [];
+  for (const r of roots) {
+    if (r.type === "FRAME" && (r as FrameNode).detachedInfo) found.push(r as FrameNode);
+    if ("findAllWithCriteria" in r) {
+      for (const f of (r as ChildrenMixin).findAllWithCriteria({ types: ["FRAME"] })) if ((f as FrameNode).detachedInfo) found.push(f as FrameNode);
+    }
+  }
+  if (!found.length) { sendStatus(sel.length ? "No detached instances in the selection" : "No detached instances on this page", "success"); return; }
+  const lib = found.filter((f) => f.detachedInfo && f.detachedInfo.type === "library").length;
+  figma.currentPage.selection = found.slice(0, 500);
+  figma.viewport.scrollAndZoomIntoView(found.slice(0, 500));
+  sendStatus(`${found.length} detached instance(s) selected — ${found.length - lib} from local components, ${lib} from libraries`, "success");
+}
+
+let dsUnusedArmed: { until: number; styleIds: string[] } | null = null;
+
+// Local components without instances and local styles nobody uses. Components are only
+// reported and selected (a library file keeps unused ones on purpose); unused styles can be
+// deleted with a second press within 10 s.
+async function dsUnused(): Promise<void> {
+  const now = Date.now();
+  if (dsUnusedArmed && now <= dsUnusedArmed.until) {
+    let removed = 0;
+    for (const id of dsUnusedArmed.styleIds) {
+      const st = await figma.getStyleByIdAsync(id);
+      if (st && !st.remote) { try { st.remove(); removed++; } catch (_e) { /* keep going */ } }
+    }
+    dsUnusedArmed = null;
+    sendStatus(`Deleted ${removed} unused local style(s) — Cmd+Z brings them back`, "success");
+    return;
+  }
+  sendStatus("Looking for unused components and styles…", "");
+  const unusedComps: SceneNode[] = [];
+  const all = figma.root.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+  for (const node of all) {
+    if (node.type === "COMPONENT" && node.parent && node.parent.type === "COMPONENT_SET") continue; // judged with its set
+    const variants = node.type === "COMPONENT_SET" ? (node.children as ComponentNode[]) : [node as ComponentNode];
+    let used = false;
+    for (const v of variants) { if ((await v.getInstancesAsync()).length) { used = true; break; } }
+    if (!used) unusedComps.push(node as SceneNode);
+  }
+  const styles: BaseStyle[] = [
+    ...(await figma.getLocalPaintStylesAsync()), ...(await figma.getLocalTextStylesAsync()),
+    ...(await figma.getLocalEffectStylesAsync()), ...(await figma.getLocalGridStylesAsync()),
+  ];
+  const unusedStyles: BaseStyle[] = [];
+  for (const st of styles) { if (!(await st.getStyleConsumersAsync()).length) unusedStyles.push(st); }
+  const here = unusedComps.filter((n) => { let p: BaseNode | null = n.parent; while (p && p.type !== "PAGE") p = p.parent; return p && p.id === figma.currentPage.id; });
+  if (here.length) { figma.currentPage.selection = here; figma.viewport.scrollAndZoomIntoView(here); }
+  if (!unusedComps.length && !unusedStyles.length) { sendStatus("No unused local components or styles", "success"); return; }
+  if (unusedStyles.length) dsUnusedArmed = { until: now + 10000, styleIds: unusedStyles.map((st) => st.id) };
+  sendStatus(`Unused: ${unusedComps.length} component(s) (${here.length} on this page, selected), ${unusedStyles.length} style(s).` +
+    (unusedStyles.length ? " Press Unused again within 10 s to delete the styles; components are kept." : ""), unusedStyles.length ? "error" : "success");
+}
+
 // ─── Custom JSON "recipe" scripts ────────────────────────────────
 
 function hexToRgb(hex: string): RGB {
@@ -4564,6 +4625,12 @@ figma.ui.onmessage = async (msg: { type: string }) => {
     // A short description of the selection for a task the person gives the agent.
     case "fill-names": case "fill-numbers": case "fill-prices": case "fill-dates": case "fill-emails": case "fill-text":
       await fillTexts(String((msg as any).type).slice(5));
+      break;
+    case "ds-detached":
+      await dsDetached();
+      break;
+    case "ds-unused":
+      await dsUnused();
       break;
     case "get-selection-brief": {
       const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({

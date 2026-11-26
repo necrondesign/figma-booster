@@ -171,8 +171,12 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
 
 ### Persistence keys (clientStorage)
 `uiPos`, `lightTheme`, `toolOrder`, `customTools`, `removedTools`, `wfTheme`, `artTaskKey`,
-`masterTarget` (the Pick target: `{id, key, name}`), `mcpSettings` (`{enabled,channel,mode,pet}`, mode `read`|`edit`, pet `auto`|agent id).
-**Reset** (`reset-all`) deletes the first six + `masterTarget` + `mcpSettings` and posts defaults back
+`masterTarget` (the Pick target: `{id, key, name}`), `mcpSettings` (`{enabled,channel,mode,pet}`, mode `read`|`edit`, pet `auto`|agent id), `figmaToken`,
+`uiFlags` (one-time notices, e.g. `googleOk`), `hiddenSeed` (see `NEW_HIDDEN_BY_SEED`).
+In the **file** (not clientStorage): `figma.root` pluginData `boosterProject` =
+`{functions, show, hide}` — the project's toolbar set (`project` in ui.html; `isHidden(id)` = project
+show/hide first, then the personal `removedIds`; `agent` (Ask AI) is hidden while MCP is off).
+**Reset** (`reset-all`) deletes the first six + `masterTarget` + `mcpSettings` + `figmaToken` + `uiFlags` and posts defaults back
 to the UI (`removed` → re-seeds DEFAULT_HIDDEN; `wf` → true; MCP → disabled and disconnected).
 
 ### Pet: Clawd and the agent pets 🦀
@@ -260,6 +264,21 @@ nodes) and runs each op on each via `applyScriptOp()` (whitelist — **safe, no 
 Tokens `{w} {h} {x} {y} {i} {id} {name}` in names, texts and cmd params (a param that is exactly
 `"{w}"` etc. becomes a number). A failed step no longer vanishes: `runRecipe` counts failures and
 keeps the first five messages (the toolbar shows the first; an agent gets all).
+
+**Per-file sets.** Agent functions default to `scope: 'project'` (saved in the file's pluginData);
+`allFunctions()` merges personal `customTools` and `project.functions`. Functions panel: **Export**
+copies `{booster:1, functions, show, hide}`, **Import** adds such a set to the file.
+
+**Ask AI / Log.** `renderAskAgent()` queues `agentTasks` with a `get-selection-brief` from the sandbox;
+`booster_get_tasks` / `booster_task_done` (in `BOOSTER_READ`) hand them out and close them. Every
+changing command is recorded by `mcpLogAdd` / `mcpLogDone` (`mcpLogEntries`, 200, session only);
+`openMcpLog()` shows them in the `#faq` panel, a row click posts `focus-nodes`.
+
+**Other tools added with them:** Fill ▸ (`FILL_ACTIONS`, `fillTexts`/`fillValue` in code.ts),
+Translate's offline **Pseudo** language (`pseudoText`), Comp ▸ **Detached** (`dsDetached`) and
+**Unused** (`dsUnused`, deletes only unused local styles on a second press), Audit rule **B07**
+(`contrastFinding`). Translate and Fill write text through `replaceTextKeepingStyles` (styles per
+range) and skip hidden / locked layers (`findTranslatableTextNodes`).
 
 **Agent functions.** `tools/booster-mcp.mjs` gives an agent `booster_join`, `booster_recipe_help`,
 `booster_list_functions`, `booster_save_function`, `booster_remove_function`, `booster_set_toolbar`

@@ -4580,6 +4580,85 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         sendStatus(`Filled ${done} text layer(s)` + (failed ? ` \xB7 ${failed} failed (missing font?)` : ""), failed && !done ? "error" : "success");
       }
+      async function dsDetached() {
+        const sel = figma.currentPage.selection;
+        const roots = sel.length ? sel : figma.currentPage.children;
+        const found = [];
+        for (const r of roots) {
+          if (r.type === "FRAME" && r.detachedInfo) found.push(r);
+          if ("findAllWithCriteria" in r) {
+            for (const f of r.findAllWithCriteria({ types: ["FRAME"] })) if (f.detachedInfo) found.push(f);
+          }
+        }
+        if (!found.length) {
+          sendStatus(sel.length ? "No detached instances in the selection" : "No detached instances on this page", "success");
+          return;
+        }
+        const lib = found.filter((f) => f.detachedInfo && f.detachedInfo.type === "library").length;
+        figma.currentPage.selection = found.slice(0, 500);
+        figma.viewport.scrollAndZoomIntoView(found.slice(0, 500));
+        sendStatus(`${found.length} detached instance(s) selected \u2014 ${found.length - lib} from local components, ${lib} from libraries`, "success");
+      }
+      var dsUnusedArmed = null;
+      async function dsUnused() {
+        const now = Date.now();
+        if (dsUnusedArmed && now <= dsUnusedArmed.until) {
+          let removed = 0;
+          for (const id of dsUnusedArmed.styleIds) {
+            const st = await figma.getStyleByIdAsync(id);
+            if (st && !st.remote) {
+              try {
+                st.remove();
+                removed++;
+              } catch (_e) {
+              }
+            }
+          }
+          dsUnusedArmed = null;
+          sendStatus(`Deleted ${removed} unused local style(s) \u2014 Cmd+Z brings them back`, "success");
+          return;
+        }
+        sendStatus("Looking for unused components and styles\u2026", "");
+        const unusedComps = [];
+        const all = figma.root.findAllWithCriteria({ types: ["COMPONENT", "COMPONENT_SET"] });
+        for (const node of all) {
+          if (node.type === "COMPONENT" && node.parent && node.parent.type === "COMPONENT_SET") continue;
+          const variants = node.type === "COMPONENT_SET" ? node.children : [node];
+          let used = false;
+          for (const v of variants) {
+            if ((await v.getInstancesAsync()).length) {
+              used = true;
+              break;
+            }
+          }
+          if (!used) unusedComps.push(node);
+        }
+        const styles = [
+          ...await figma.getLocalPaintStylesAsync(),
+          ...await figma.getLocalTextStylesAsync(),
+          ...await figma.getLocalEffectStylesAsync(),
+          ...await figma.getLocalGridStylesAsync()
+        ];
+        const unusedStyles = [];
+        for (const st of styles) {
+          if (!(await st.getStyleConsumersAsync()).length) unusedStyles.push(st);
+        }
+        const here = unusedComps.filter((n) => {
+          let p = n.parent;
+          while (p && p.type !== "PAGE") p = p.parent;
+          return p && p.id === figma.currentPage.id;
+        });
+        if (here.length) {
+          figma.currentPage.selection = here;
+          figma.viewport.scrollAndZoomIntoView(here);
+        }
+        if (!unusedComps.length && !unusedStyles.length) {
+          sendStatus("No unused local components or styles", "success");
+          return;
+        }
+        if (unusedStyles.length) dsUnusedArmed = { until: now + 1e4, styleIds: unusedStyles.map((st) => st.id) };
+        sendStatus(`Unused: ${unusedComps.length} component(s) (${here.length} on this page, selected), ${unusedStyles.length} style(s).` + (unusedStyles.length ? " Press Unused again within 10 s to delete the styles; components are kept." : ""), unusedStyles.length ? "error" : "success");
+      }
       function hexToRgb(hex) {
         let h = (hex || "#000000").replace("#", "").trim();
         if (h.length === 3) h = h.split("").map((c) => c + c).join("");
@@ -7290,6 +7369,12 @@ Processing annotation ${i + 1}/${annotations.length}:`,
           case "fill-emails":
           case "fill-text":
             await fillTexts(String(msg.type).slice(5));
+            break;
+          case "ds-detached":
+            await dsDetached();
+            break;
+          case "ds-unused":
+            await dsUnused();
             break;
           case "get-selection-brief": {
             const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({

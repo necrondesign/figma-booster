@@ -128,6 +128,15 @@ Built-in buttons such as 540px, Dev, Zero and Grid are needed only in some proje
 | `booster_remove_function` | removes a saved function | Edit + Allow |
 | `booster_set_toolbar` | shows / hides built-in buttons | Edit + Allow |
 | `booster_run_function` | runs a function on the current selection | Edit |
+| `booster_wait_task` | waits (up to 10 min) for a task the person writes with **Ask AI** | — |
+| `booster_get_tasks` | returns waiting tasks at once | — |
+| `booster_task_done` | reports a task as finished; the person sees the summary | — |
+
+`booster_save_function` and `booster_set_toolbar` take `scope`: `project` (default) saves into the Figma file, so everyone who opens it gets the same toolbar; `personal` keeps it on this computer. A file's set wins over the personal hidden list. **Functions → Export / Import** copies a set between files.
+
+**Ask AI.** While MCP is on, the toolbar has an Ask AI button. The task goes into a queue in the plugin together with the selected layers (id, name, type, size); MCP is request/response, so the agent collects it with `booster_wait_task` — tell it once, e.g. "wait for my tasks in Figma and do them". The pet reacts when the agent takes a task and when it reports back.
+
+**Log.** Settings → MCP → **Log** lists every changing command of this session: time, outcome (done, failed, refused, declined) and the layers it touched; click a row to select them. Reading commands are not listed. Changes are undone with Cmd+Z in Figma.
 
 A function is a JSON recipe, not code: the plugin runs only whitelisted steps (`move`, `resize`, `fill`, `rename`…) and, through the `cmd` step, the MCP commands listed by `booster_list_functions`:
 
