@@ -1578,16 +1578,51 @@ function repositionUI(pos: string): void {
 
 // ─── Translator helpers ──────────────────────────────────────────
 
-function findAllTextNodes(nodes: ReadonlyArray<SceneNode>): TextNode[] {
-  let result: TextNode[] = [];
+// Does the selection contain any text? Stops at the first one: the UI only needs yes/no,
+// and collecting every text node of a big frame on each selection change was the main lag.
+function hasTextNode(nodes: ReadonlyArray<SceneNode>): boolean {
   for (const node of nodes) {
-    if (node.type === "TEXT") {
-      result.push(node);
-    } else if ("children" in node) {
-      result = result.concat(findAllTextNodes((node as ChildrenMixin & SceneNode).children as SceneNode[]));
-    }
+    if (node.type === "TEXT") return true;
+    if ("findOne" in node && (node as ChildrenMixin).findOne((n) => n.type === "TEXT")) return true;
   }
-  return result;
+  return false;
+}
+
+// Text layers Translate may change: visible and unlocked, inside visible, unlocked parents.
+function findTranslatableTextNodes(nodes: ReadonlyArray<SceneNode>, out: TextNode[] = []): TextNode[] {
+  for (const node of nodes) {
+    if (!node.visible || node.locked) continue;
+    if (node.type === "TEXT") out.push(node);
+    else if ("children" in node) findTranslatableTextNodes((node as ChildrenMixin & SceneNode).children as SceneNode[], out);
+  }
+  return out;
+}
+
+// Replaces a text layer's characters and keeps mixed styling: each run of font, size and
+// colour is mapped onto the same relative stretch of the new text.
+async function replaceTextKeepingStyles(node: TextNode, text: string): Promise<void> {
+  const oldLen = node.characters.length;
+  const segs = oldLen
+    ? node.getStyledTextSegments(["fontName", "fontSize", "fills"])
+    : [];
+  const fonts = new Map<string, FontName>();
+  for (const sg of segs) fonts.set(sg.fontName.family + "\u0000" + sg.fontName.style, sg.fontName);
+  if (node.fontName !== figma.mixed) fonts.set("base", node.fontName as FontName);
+  await Promise.all([...fonts.values()].map((f) => figma.loadFontAsync(f)));
+  node.characters = text;
+  const newLen = text.length;
+  if (segs.length < 2 || !newLen) return;
+  for (let i = 0; i < segs.length; i++) {
+    const sg = segs[i];
+    const start = Math.round((sg.start / oldLen) * newLen);
+    const end = i === segs.length - 1 ? newLen : Math.round((sg.end / oldLen) * newLen);
+    if (end <= start) continue;
+    try {
+      node.setRangeFontName(start, end, sg.fontName);
+      node.setRangeFontSize(start, end, sg.fontSize);
+      node.setRangeFills(start, end, sg.fills as Paint[]);
+    } catch (_e) { /* a style the range cannot take: keep what Figma applied */ }
+  }
 }
 
 function sendSelectionInfo() {
@@ -1597,7 +1632,7 @@ function sendSelectionInfo() {
   const hasFrames = sel.some((n) => n.type === "FRAME" || n.type === "COMPONENT" || n.type === "INSTANCE");
   const allDark = count > 0 && sel.every((n) => n.name.endsWith(" — Dark"));
   const hasAny = count > 0;
-  const textCount = findAllTextNodes(sel).length;
+  const textCount = hasTextNode(sel) ? 1 : 0; // the UI only checks textCount > 0
 
   figma.ui.postMessage({
     type: "selection-info",
@@ -3698,6 +3733,8 @@ async function stripThemedCounts(st: StripStats): Promise<{ tokens: number; bind
   return { tokens, bindings };
 }
 
+let stylesDeleteArmed: { until: number; page: string } | null = null;
+
 async function stylesDelete(): Promise<void> {
   resetStylesCaches();
   const scope = collectStylesScope();
@@ -3715,6 +3752,17 @@ async function stylesDelete(): Promise<void> {
     if (i % 300 === 299) await stylesYield();
   }
   if (!nodeIds.length) { sendStatus("Nothing to detach", ""); return; }
+  // Nothing selected = the whole page. That is easy to do by accident, so the first press only
+  // counts and the second one within 10 s detaches.
+  if (figma.currentPage.selection.length === 0) {
+    const now = Date.now();
+    if (!stylesDeleteArmed || now > stylesDeleteArmed.until || stylesDeleteArmed.page !== figma.currentPage.id) {
+      stylesDeleteArmed = { until: now + 10000, page: figma.currentPage.id };
+      sendStatus(`Nothing selected: ${nodeIds.length} layer(s) on this page would lose their colour bindings. Press Delete again within 10 s to do it.`, "error");
+      return;
+    }
+  }
+  stylesDeleteArmed = null;
 
   // Pass 2: the writes, inside one undo step with a version saved first.
   await stylesBeginWrite("Booster · Styles Delete — before");
@@ -4335,6 +4383,15 @@ figma.ui.onmessage = async (msg: { type: string }) => {
         commentsFailed ? "error" : m.posted ? "success" : "", false, commentsFailed);
       break;
     }
+    case "get-ui-flags":
+      figma.ui.postMessage({ type: "ui-flags", flags: (await figma.clientStorage.getAsync("uiFlags")) || {} });
+      break;
+    case "set-ui-flag": {
+      const flags = (await figma.clientStorage.getAsync("uiFlags")) || {};
+      const k = String((msg as any).key || "");
+      if (/^[a-zA-Z]{1,32}$/.test(k)) { flags[k] = !!(msg as any).value; await figma.clientStorage.setAsync("uiFlags", flags); }
+      break;
+    }
     case "get-figma-token":
       figma.ui.postMessage({ type: "figma-token", has: !!(await auditToken()) });
       break;
@@ -4477,6 +4534,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       await figma.clientStorage.deleteAsync("wfTheme");
       await figma.clientStorage.deleteAsync("masterTarget");
       await figma.clientStorage.deleteAsync("mcpSettings");
+      await figma.clientStorage.deleteAsync("figmaToken"); // a reset must not leave a credential behind
+      await figma.clientStorage.deleteAsync("uiFlags");
       uiPos = "center";
       figma.ui.postMessage({ type: "pos", pos: uiPos });
       figma.ui.postMessage({ type: "theme", light: false });
@@ -4486,6 +4545,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       figma.ui.postMessage({ type: "wf", on: true });
       figma.ui.postMessage({ type: "mcp-settings", enabled: false, channel: "", port: 3055 });
       repositionUI(uiPos);
+      figma.ui.postMessage({ type: "figma-token", has: false });
+      figma.ui.postMessage({ type: "ui-flags", flags: {} });
       figma.notify("Settings reset to default");
       break;
     case "set-pos":
@@ -4506,9 +4567,11 @@ figma.ui.onmessage = async (msg: { type: string }) => {
       break;
     }
     case "run-translation": {
-      const textNodes = findAllTextNodes(figma.currentPage.selection);
+      // Hidden and locked layers are skipped: they are not what the person sees or may change.
+      const textNodes = findTranslatableTextNodes(figma.currentPage.selection)
+        .filter((n) => /[A-Za-zÀ-￿]/.test(n.characters)); // empty and number-only layers stay as they are
       if (textNodes.length === 0) {
-        sendStatus("No text layers", "error");
+        sendStatus("No visible, unlocked text layers", "error");
         break;
       }
       const payload = textNodes.map((n) => ({ id: n.id, text: n.characters }));
@@ -4524,17 +4587,8 @@ figma.ui.onmessage = async (msg: { type: string }) => {
         const results = (msg as any).results as Array<{ id: string; translatedText: string }>;
         for (const item of results) {
           const node = await figma.getNodeByIdAsync(item.id);
-          if (node && node.type === "TEXT") {
-            const textNode = node as TextNode;
-            let fontToLoad = textNode.fontName;
-            if (fontToLoad === figma.mixed) {
-              fontToLoad = textNode.getRangeFontName(0, 1) as FontName;
-              await figma.loadFontAsync(fontToLoad);
-              textNode.setRangeFontName(0, textNode.characters.length, fontToLoad);
-            } else {
-              await figma.loadFontAsync(fontToLoad);
-            }
-            textNode.characters = item.translatedText;
+          if (node && node.type === "TEXT" && !node.locked) {
+            await replaceTextKeepingStyles(node as TextNode, item.translatedText);
           }
         }
         figma.ui.postMessage({ type: "apply-data-success" });

@@ -4694,16 +4694,43 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         figma.ui.postMessage({ type: "pos", pos: uiPos });
         repositionUI(uiPos);
       })();
-      function findAllTextNodes(nodes) {
-        let result = [];
+      function hasTextNode(nodes) {
         for (const node of nodes) {
-          if (node.type === "TEXT") {
-            result.push(node);
-          } else if ("children" in node) {
-            result = result.concat(findAllTextNodes(node.children));
+          if (node.type === "TEXT") return true;
+          if ("findOne" in node && node.findOne((n) => n.type === "TEXT")) return true;
+        }
+        return false;
+      }
+      function findTranslatableTextNodes(nodes, out = []) {
+        for (const node of nodes) {
+          if (!node.visible || node.locked) continue;
+          if (node.type === "TEXT") out.push(node);
+          else if ("children" in node) findTranslatableTextNodes(node.children, out);
+        }
+        return out;
+      }
+      async function replaceTextKeepingStyles(node, text) {
+        const oldLen = node.characters.length;
+        const segs = oldLen ? node.getStyledTextSegments(["fontName", "fontSize", "fills"]) : [];
+        const fonts = /* @__PURE__ */ new Map();
+        for (const sg of segs) fonts.set(sg.fontName.family + "\0" + sg.fontName.style, sg.fontName);
+        if (node.fontName !== figma.mixed) fonts.set("base", node.fontName);
+        await Promise.all([...fonts.values()].map((f) => figma.loadFontAsync(f)));
+        node.characters = text;
+        const newLen = text.length;
+        if (segs.length < 2 || !newLen) return;
+        for (let i = 0; i < segs.length; i++) {
+          const sg = segs[i];
+          const start = Math.round(sg.start / oldLen * newLen);
+          const end = i === segs.length - 1 ? newLen : Math.round(sg.end / oldLen * newLen);
+          if (end <= start) continue;
+          try {
+            node.setRangeFontName(start, end, sg.fontName);
+            node.setRangeFontSize(start, end, sg.fontSize);
+            node.setRangeFills(start, end, sg.fills);
+          } catch (_e) {
           }
         }
-        return result;
       }
       function sendSelectionInfo() {
         const sel = figma.currentPage.selection;
@@ -4712,7 +4739,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         const hasFrames = sel.some((n) => n.type === "FRAME" || n.type === "COMPONENT" || n.type === "INSTANCE");
         const allDark = count > 0 && sel.every((n) => n.name.endsWith(" \u2014 Dark"));
         const hasAny = count > 0;
-        const textCount = findAllTextNodes(sel).length;
+        const textCount = hasTextNode(sel) ? 1 : 0;
         figma.ui.postMessage({
           type: "selection-info",
           count,
@@ -6453,6 +6480,7 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         return { tokens, bindings };
       }
+      var stylesDeleteArmed = null;
       async function stylesDelete() {
         resetStylesCaches();
         const scope = collectStylesScope();
@@ -6477,6 +6505,15 @@ Processing annotation ${i + 1}/${annotations.length}:`,
           sendStatus("Nothing to detach", "");
           return;
         }
+        if (figma.currentPage.selection.length === 0) {
+          const now = Date.now();
+          if (!stylesDeleteArmed || now > stylesDeleteArmed.until || stylesDeleteArmed.page !== figma.currentPage.id) {
+            stylesDeleteArmed = { until: now + 1e4, page: figma.currentPage.id };
+            sendStatus(`Nothing selected: ${nodeIds.length} layer(s) on this page would lose their colour bindings. Press Delete again within 10 s to do it.`, "error");
+            return;
+          }
+        }
+        stylesDeleteArmed = null;
         await stylesBeginWrite("Booster \xB7 Styles Delete \u2014 before");
         const st = newStripStats();
         let skipped = 0;
@@ -7064,6 +7101,18 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             );
             break;
           }
+          case "get-ui-flags":
+            figma.ui.postMessage({ type: "ui-flags", flags: await figma.clientStorage.getAsync("uiFlags") || {} });
+            break;
+          case "set-ui-flag": {
+            const flags = await figma.clientStorage.getAsync("uiFlags") || {};
+            const k = String(msg.key || "");
+            if (/^[a-zA-Z]{1,32}$/.test(k)) {
+              flags[k] = !!msg.value;
+              await figma.clientStorage.setAsync("uiFlags", flags);
+            }
+            break;
+          }
           case "get-figma-token":
             figma.ui.postMessage({ type: "figma-token", has: !!await auditToken() });
             break;
@@ -7203,6 +7252,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             await figma.clientStorage.deleteAsync("wfTheme");
             await figma.clientStorage.deleteAsync("masterTarget");
             await figma.clientStorage.deleteAsync("mcpSettings");
+            await figma.clientStorage.deleteAsync("figmaToken");
+            await figma.clientStorage.deleteAsync("uiFlags");
             uiPos = "center";
             figma.ui.postMessage({ type: "pos", pos: uiPos });
             figma.ui.postMessage({ type: "theme", light: false });
@@ -7212,6 +7263,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             figma.ui.postMessage({ type: "wf", on: true });
             figma.ui.postMessage({ type: "mcp-settings", enabled: false, channel: "", port: 3055 });
             repositionUI(uiPos);
+            figma.ui.postMessage({ type: "figma-token", has: false });
+            figma.ui.postMessage({ type: "ui-flags", flags: {} });
             figma.notify("Settings reset to default");
             break;
           case "set-pos":
@@ -7230,9 +7283,9 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             break;
           }
           case "run-translation": {
-            const textNodes = findAllTextNodes(figma.currentPage.selection);
+            const textNodes = findTranslatableTextNodes(figma.currentPage.selection).filter((n) => /[A-Za-zÀ-￿]/.test(n.characters));
             if (textNodes.length === 0) {
-              sendStatus("No text layers", "error");
+              sendStatus("No visible, unlocked text layers", "error");
               break;
             }
             const payload = textNodes.map((n) => ({ id: n.id, text: n.characters }));
@@ -7248,17 +7301,8 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               const results = msg.results;
               for (const item of results) {
                 const node = await figma.getNodeByIdAsync(item.id);
-                if (node && node.type === "TEXT") {
-                  const textNode = node;
-                  let fontToLoad = textNode.fontName;
-                  if (fontToLoad === figma.mixed) {
-                    fontToLoad = textNode.getRangeFontName(0, 1);
-                    await figma.loadFontAsync(fontToLoad);
-                    textNode.setRangeFontName(0, textNode.characters.length, fontToLoad);
-                  } else {
-                    await figma.loadFontAsync(fontToLoad);
-                  }
-                  textNode.characters = item.translatedText;
+                if (node && node.type === "TEXT" && !node.locked) {
+                  await replaceTextKeepingStyles(node, item.translatedText);
                 }
               }
               figma.ui.postMessage({ type: "apply-data-success" });

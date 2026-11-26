@@ -3121,7 +3121,9 @@ is-buffer/index.js:
 
     const inp = document.createElement('input');
     inp.type = 'password';
-    inp.placeholder = hasFigmaToken ? 'Token saved — paste a new one to replace' : 'Paste your Figma personal access token';
+    inp.placeholder = hasFigmaToken ? 'Token saved — paste a new one to replace'
+      : 'Figma personal access token — scopes: File content (read), Comments (read + write)';
+    inp.title = 'Used only to post and clean audit comments through api.figma.com. Stored in this plugin on this computer; Reset or Clear removes it.';
     inp.style.cssText = 'flex:1;min-width:0;margin:7px 0 7px 10px;padding:0 10px;height:36px;' +
       'border:none;border-radius:6px;background:var(--btn);color:var(--txt);font:inherit;font-size:12px;outline:none';
     inp.onkeydown = (e) => { if (e.key === 'Enter') saveBtn.onclick(); };
@@ -3952,8 +3954,10 @@ is-buffer/index.js:
     { code:'fr', name:'French',  flag:'🇫🇷' },
     { code:'ja', name:'Japanese', flag:'🇯🇵' },
     { code:'ko', name:'Korean',   flag:'🇰🇷' },
+    { code:'pseudo', name:'Pseudo', flag:'🧪', title:'Pseudo-localise: longer, accented text to test layouts — stays in the plugin, nothing is sent' },
   ];
   let targetLang = 'ru';
+  let uiFlags = {};   // one-time notices the person has seen (clientStorage uiFlags)
 
   // Replace the whole toolbar with language flag buttons
   function renderLangs() {
@@ -3963,9 +3967,13 @@ is-buffer/index.js:
     for (const l of LANGUAGES) {
       const b = document.createElement('button');
       b.className = 'tool-btn';
-      b.title = l.name;
+      b.title = l.title || (l.name + ' — the text is sent to Google Translate');
       b.innerHTML = `<span class="btn-icon"><span class="flag">${l.flag}</span></span><span class="btn-label">${l.name}</span>`;
-      b.onclick = () => { targetLang = l.code; runTranslate(); buildToolbar(); applyEnable(); fitSize(); };
+      b.onclick = () => {
+        targetLang = l.code;
+        if (l.code !== 'pseudo' && !uiFlags.googleOk) { renderGoogleNotice(); return; }
+        runTranslate(); buildToolbar(); applyEnable(); fitSize();
+      };
       bar.appendChild(b);
     }
     const back = document.createElement('button');
@@ -4000,6 +4008,39 @@ is-buffer/index.js:
     bar.appendChild(back);
     applyEnable(); // reflect current selection on the action buttons
     fitSize();
+  }
+
+  // Once: say where the text goes before the first real translation.
+  function renderGoogleNotice() {
+    const bar = document.getElementById('bar');
+    bar.innerHTML = '';
+    const msg = document.createElement('div');
+    msg.style.cssText = 'display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--txt);max-width:300px;line-height:1.35';
+    msg.textContent = 'The selected texts will be sent to Google Translate. Continue?';
+    bar.appendChild(msg);
+    const yes = document.createElement('button');
+    yes.className = 'tool-btn primary';
+    yes.innerHTML = `<span class="btn-icon">${IC.check}</span><span class="btn-label">Translate</span>`;
+    yes.onclick = () => { uiFlags.googleOk = true; post('set-ui-flag', { key: 'googleOk', value: true }); runTranslate(); buildToolbar(); applyEnable(); fitSize(); };
+    bar.appendChild(yes);
+    const no = document.createElement('button');
+    no.className = 'tool-btn';
+    no.innerHTML = `<span class="btn-icon">${IC.chevronL}</span><span class="btn-label">Back</span>`;
+    no.onclick = renderLangs;
+    bar.appendChild(no);
+    fitSize();
+  }
+
+  // Pseudo-localisation: accented look-alikes plus ~35 % padding in brackets, so overflow and
+  // clipping show up before a real translation. Numbers and {placeholders} stay readable.
+  const PSEUDO = { a:'á', b:'ƀ', c:'ç', d:'ð', e:'é', f:'ƒ', g:'ĝ', h:'ĥ', i:'î', j:'ĵ', k:'ķ', l:'ļ', m:'ɱ', n:'ñ', o:'ö', p:'þ', q:'ǫ', r:'ŕ', s:'š', t:'ţ', u:'û', v:'ṽ', w:'ŵ', x:'ẋ', y:'ý', z:'ž',
+    A:'Å', B:'Ɓ', C:'Ç', D:'Ð', E:'É', F:'Ƒ', G:'Ĝ', H:'Ĥ', I:'Î', J:'Ĵ', K:'Ķ', L:'Ļ', M:'Ṁ', N:'Ñ', O:'Ö', P:'Þ', Q:'Ǫ', R:'Ŕ', S:'Š', T:'Ţ', U:'Û', V:'Ṽ', W:'Ŵ', X:'Ẋ', Y:'Ý', Z:'Ž',
+    'а':'á', 'е':'é', 'о':'ö', 'и':'ĭ', 'у':'ŭ', 'с':'ç', 'р':'ṕ', 'к':'ķ', 'н':'ñ', 'т':'ţ' };
+  function pseudoText(text) {
+    const body = text.replace(/\{[^}]*\}|[\s\S]/g, (ch) => (ch.length > 1 ? ch : PSEUDO[ch] || ch));
+    const letters = (text.match(/[^\s\d]/g) || []).length;
+    const pad = Math.max(1, Math.round(letters * 0.35));
+    return '[' + body + ' ' + '~'.repeat(pad) + ']';
   }
 
   function runTranslate() {
@@ -4078,8 +4119,10 @@ is-buffer/index.js:
     const mine = [], kept = [];
     for (const c of all) {
       const text = String((c && c.message) || '');
-      const own = /\[booster:/.test(text), skill = /\[DA-[A-Z]/.test(text);
-      if (!own && !skill) continue;                                       // человеческий комментарий — не трогаем
+      // Только свой маркер. Раньше сюда же попадал «[DA-…» чужого скрипта-чек-листа — и его
+      // комментарии удалялись безвозвратно, вопреки тултипу и README.
+      const own = /\[booster:/.test(text), skill = false;
+      if (!own) continue;                                                 // человеческий или чужой комментарий — не трогаем
       if (c.parent_id) continue;                                          // это ответ, а не корень ветки
       if (hasReply[String(c.id)]) kept.push(c); else { c.__skill = skill; mine.push(c); }
     }
@@ -4236,12 +4279,25 @@ is-buffer/index.js:
 
   async function translateViaGoogle(payload, target) {
     try {
-      const results = [];
-      for (const item of payload) {
-        const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + target + '&dt=t&q=' + encodeURIComponent(item.text));
-        const data = await res.json();
-        results.push({ id: item.id, translatedText: data[0].map(p => p[0]).join('') });
+      if (target === 'pseudo') {
+        post('apply-data', { results: payload.map(item => ({ id: item.id, translatedText: pseudoText(item.text) })) });
+        return;
       }
+      // Same text → one request; up to 5 requests at a time instead of one by one.
+      const unique = [...new Set(payload.map(item => item.text))];
+      const done = new Map();
+      let next = 0;
+      const worker = async () => {
+        while (next < unique.length) {
+          const text = unique[next++];
+          const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + target + '&dt=t&q=' + encodeURIComponent(text));
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          done.set(text, data[0].map(p => p[0]).join(''));
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(5, unique.length) }, worker));
+      const results = payload.map(item => ({ id: item.id, translatedText: done.get(item.text) }));
       post('apply-data', { results });
     } catch (e) {
       console.error('Translation error:', e);
@@ -4305,6 +4361,7 @@ is-buffer/index.js:
       // «Checking…» — это ещё не конец работы, по нему полоску не гасим.
       if (!msg.working) busySet('status', false);
     }
+    if (msg.type === 'ui-flags') uiFlags = msg.flags || {};
     if (msg.type === 'figma-token') {
       hasFigmaToken = !!msg.has;
     }
@@ -4415,6 +4472,7 @@ is-buffer/index.js:
   post('get-wf');
   post('get-figma-token');
   post('get-mcp-settings');
+  post('get-ui-flags');
 </script>
 </body>
 </html>
