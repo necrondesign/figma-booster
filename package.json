@@ -10,7 +10,11 @@
     "mcp:socket": "node tools/mcp-socket.mjs",
     "mcp:server": "cursor-talk-to-figma-mcp",
     "build:pets": "node tools/build-pets.mjs",
-    "mcp:booster": "node tools/booster-mcp.mjs"
+    "mcp:booster": "node tools/booster-mcp.mjs",
+    "relay:install": "node tools/relay-service.mjs install",
+    "relay:uninstall": "node tools/relay-service.mjs uninstall",
+    "relay:status": "node tools/relay-service.mjs status",
+    "build:xterm": "node tools/build-xterm.mjs"
   },
   "keywords": [],
   "author": "",
@@ -19,10 +23,13 @@
   "devDependencies": {
     "@figma/plugin-typings": "^1.124.0",
     "@modelcontextprotocol/sdk": "1.32.2",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
     "cursor-talk-to-figma-mcp": "^0.3.5",
     "dictionary-en": "^4.0.0",
     "dictionary-ru": "^3.0.0",
     "esbuild": "^0.28.2",
+    "node-pty": "^1.1.0",
     "nspell": "^2.1.5",
     "typescript": "^6.0.2",
     "ws": "^8.22.1",

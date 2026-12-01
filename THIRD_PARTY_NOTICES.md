@@ -66,6 +66,24 @@ Anthropic's brand guidelines and avoid implying any official affiliation.
 
 ---
 
+## xterm.js
+
+The Claude terminal in `ui.html` embeds **xterm.js** (`@xterm/xterm`) and its fit addon
+(`@xterm/addon-fit`), https://github.com/xtermjs/xterm.js — MIT License,
+Copyright (c) 2017-2019, The xterm.js authors; (c) 2014-2016, SourceLair Private Company;
+(c) 2012-2013, Christopher Jeffrey. The relay uses **node-pty** (https://github.com/microsoft/node-pty),
+MIT License, Copyright (c) 2012-2015, Christopher Jeffrey; (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions: The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
+WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+---
+
 ## Cursor Talk to Figma MCP
 
 The command implementations in `src/mcp-commands.ts` and the WebSocket protocol used by

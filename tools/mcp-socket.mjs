@@ -5,6 +5,13 @@
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { classify, hintsForPid, pidForPeerPort, rankOf, AGENTS } from './agent-detect.mjs';
+import { terminalEnabled, openTerminal, terminalInput, terminalContext, terminalResize, terminalKill, detachSocket, terminalFile, stopAllTerminals, FIGMA_MCP_SERVER } from './claude-terminal.mjs';
+
+// Every log line gets a timestamp, so drops can be matched with what happened in Figma.
+for (const level of ['log', 'warn', 'error']) {
+  const write = console[level].bind(console);
+  console[level] = (...args) => write(new Date().toISOString().replace('T', ' ').slice(0, 19), ...args);
+}
 
 const port = Number(process.env.PORT || 3055);
 const host = process.env.HOST || '127.0.0.1';
@@ -15,6 +22,7 @@ const pendingCommands = new Map();
 const isAlive = new Map();
 const peerPorts = new Map();    // socket → remote port, for local (no-Origin) clients only
 const channelAgents = new Map(); // channel → { agent, source }: which AI agent drives it
+const opened = new Map();        // socket → {at, plugin, timedOut}: for the "left" log line
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   console.error('PORT must be an integer between 1 and 65535');
@@ -78,7 +86,8 @@ function leave(ws) {
   rejectPendingForSocket(ws, 'Figma plugin disconnected');
   membership.delete(ws);
   metadata.delete(ws);
-  isAlive.delete(ws);
+  // Not isAlive: join calls leave() too, and a socket without it was cut at the next heartbeat,
+  // so every client dropped within 30 s of joining. The close handler clears it.
   if (!channel) return;
   const clients = channels.get(channel);
   if (!clients) return;
@@ -160,9 +169,15 @@ function forwardCommand(ws, data, channel) {
       return;
     }
   } else if (knownFiles.size > 1 && !hasLegacyRecipients) {
-    const files = connectedFiles(channel);
-    commandError(ws, payload.id, channel, `Multiple files connected. Specify targetFileKey or use list_files: ${files.map(file => `${file.fileName} (${file.fileKey})`).join(', ')}`);
-    return;
+    // The plugin's Claude terminal cannot pass targetFileKey: its commands go to the file it was opened from.
+    const runFile = terminalFile(channel);
+    if (runFile && knownFiles.has(runFile)) {
+      recipients = recipients.filter(client => metadata.get(client)?.fileKey === runFile);
+    } else {
+      const files = connectedFiles(channel);
+      commandError(ws, payload.id, channel, `Multiple files connected. Specify targetFileKey or use list_files: ${files.map(file => `${file.fileName} (${file.fileKey})`).join(', ')}`);
+      return;
+    }
   }
 
   if (!recipients.length) {
@@ -213,6 +228,7 @@ const wss = new WebSocketServer({
 
 wss.on('connection', (ws, req) => {
   isAlive.set(ws, true);
+  opened.set(ws, { at: Date.now(), plugin: req.headers.origin !== undefined, timedOut: false });
   if (req.headers.origin === undefined) peerPorts.set(ws, req.socket.remotePort);
   ws.on('pong', () => isAlive.set(ws, true));
   send(ws, { type: 'system', message: 'Please join a channel to start chatting' });
@@ -247,6 +263,11 @@ wss.on('connection', (ws, req) => {
       console.log(`Client joined ${maskChannel(channel)} (${clients.size} connected)`);
       const known = channelAgents.get(channel);
       if (known) send(ws, { type: 'system', message: { agent: known.agent, source: known.source }, channel });
+      // Only the plugin (a browser client) is told what this relay can do; the MCP server
+      // does not expect this message.
+      if (req.headers.origin !== undefined) {
+        send(ws, { type: 'system', message: { features: { terminal: terminalEnabled() }, figmaMcpServer: FIGMA_MCP_SERVER, node: process.execPath }, channel });
+      }
       if (peerPorts.has(ws)) detectPeerAgent(ws, channel);
       return;
     }
@@ -266,6 +287,20 @@ wss.on('connection', (ws, req) => {
 
     if (membership.get(ws) !== channel) {
       send(ws, { type: 'error', message: 'You must join the channel first' });
+      return;
+    }
+
+    // The Claude terminal: only the plugin (a browser client) may use it, and only from its channel.
+    if (data.type === 'term_open' || data.type === 'term_input' || data.type === 'term_resize' || data.type === 'term_kill' || data.type === 'term_context') {
+      if (req.headers.origin === undefined) { send(ws, { type: 'term_error', text: 'Only the Figma plugin can open the terminal.' }); return; }
+      if (data.type === 'term_open') {
+        const meta = metadata.get(ws) || {};
+        openTerminal(ws, data, { channel, fileKey: meta.fileKey || null, fileName: meta.fileName || '' }, send)
+          .catch(error => send(ws, { type: 'term_error', text: 'Terminal error: ' + error.message }));
+      } else if (data.type === 'term_input') terminalInput(ws, data.data);
+      else if (data.type === 'term_resize') terminalResize(ws, data.cols, data.rows);
+      else if (data.type === 'term_context') terminalContext(ws, data.context);
+      else terminalKill(ws);
       return;
     }
 
@@ -290,7 +325,19 @@ wss.on('connection', (ws, req) => {
     }
   });
 
-  ws.on('close', () => { leave(ws); peerPorts.delete(ws); });
+  ws.on('close', (code, reason) => {
+    const channel = membership.get(ws);
+    const info = opened.get(ws);
+    if (channel && info) {
+      const why = info.timedOut ? 'no answer to ping' : `code ${code}${reason && reason.length ? ', ' + reason.toString().slice(0, 80) : ''}`;
+      console.log(`Client left ${maskChannel(channel)} (${info.plugin ? 'plugin' : 'local'}, ${why}, after ${Math.round((Date.now() - info.at) / 1000)} s)`);
+    }
+    opened.delete(ws);
+    isAlive.delete(ws);
+    detachSocket(ws);
+    leave(ws);
+    peerPorts.delete(ws);
+  });
   ws.on('error', error => {
     console.error('WebSocket client error:', error.message);
     rejectPendingForSocket(ws, `Figma plugin connection error: ${error.message}`);
@@ -300,6 +347,8 @@ wss.on('connection', (ws, req) => {
 const heartbeat = setInterval(() => {
   for (const ws of wss.clients) {
     if (!isAlive.get(ws)) {
+      const info = opened.get(ws);
+      if (info) info.timedOut = true;
       ws.terminate();
       continue;
     }
@@ -319,6 +368,7 @@ httpServer.listen(port, host, () => {
 
 function shutdown() {
   clearInterval(heartbeat);
+  stopAllTerminals();
   for (const client of wss.clients) client.terminate();
   httpServer.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 500).unref();

@@ -14,7 +14,9 @@ protocol, toolbar/pet logic, code.ts features, the JSON-recipe system, and Figma
   `ui.html` (iframe UI — has DOM, no `figma`). They talk only via `postMessage`.
   `src/mcp-commands.ts` is bundled into the sandbox; `tools/mcp-socket.mjs` is the local MCP relay
   (origin check, agent detection via `tools/agent-detect.mjs`); `tools/booster-mcp.mjs` is the
-  Booster MCP server (agent functions, Ask AI tasks). Agent pets: `pets/make-pets.mjs` →
+  Booster MCP server (agent functions, Ask AI tasks); `tools/claude-terminal.mjs` runs the **Claude**
+  button's terminal (real `claude` in `node-pty`, drawn by xterm.js — `npm run build:xterm` inlines it); `tools/relay-service.mjs` installs the relay as a macOS
+  LaunchAgent (`npm run relay:install`). Agent pets: `pets/make-pets.mjs` →
   `npm run build:pets` inlines them into `ui.html`.
 - **Build:** `npm run build` (tsc typecheck + esbuild bundle → `dist/src/code.js`). `ui.html` is
   **not compiled** — verify every `<script>` with `node --check`. Build after editing `src/*.ts`.

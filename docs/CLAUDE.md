@@ -22,6 +22,12 @@ recoverable from the code.
   - `tools/mcp-socket.mjs` — local Node.js WebSocket relay; no Bun required. It also detects which
     agent joined (`tools/agent-detect.mjs`) and tells the plugin.
   - `tools/booster-mcp.mjs` — the Booster MCP server: agent functions (`booster_*` tools) + agent id.
+  - `tools/claude-terminal.mjs` — the relay's Claude terminal: a real `claude` in a `node-pty` pseudo-terminal,
+    one session per channel + file that outlives the plugin's socket; first open is approved in a macOS
+    dialog (token). See docs/MCP.md → Claude terminal.
+  - `tools/build-xterm.mjs` — `npm run build:xterm`: inlines xterm.js + the fit addon into `ui.html`
+    (between `<!-- xterm:start -->` / `<!-- xterm:end -->`).
+  - `tools/relay-service.mjs` — `npm run relay:install|uninstall|status`: the relay as a macOS LaunchAgent.
   - `tools/build-pets.mjs` — inlines agent pet sprite sheets from `pets/` into `ui.html`.
 - **Build:** `npm run build` (= strict `tsc --noEmit` + esbuild IIFE bundle, target ES2017) →
   `dist/src/code.js`.
@@ -87,6 +93,17 @@ custom button therefore uses a **JSON recipe** interpreted by a whitelist (see �
 **MCP transport:** `ui.html` owns the outgoing `ws://localhost:3055` socket and a persistent random
 channel. It joins `tools/mcp-socket.mjs`, forwards commands to the sandbox, and sends results back.
 The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See `docs/MCP.md`.
+On join the relay sends the plugin `{type:'system', message:{features:{terminal}, figmaMcpServer, node}}`
+(`mcpRelayInfo`; Config uses the paths). **Claude terminal** (`openClaudeTerminal`, opened by a click on the pet or the Claude button; state in `term`):
+plugin → relay `term_open {token, cols, rows}` / `term_input {data}` / `term_resize` / `term_kill` / `term_context {context}`;
+relay → plugin `term_data` / `term_ready {fresh, cwd}` / `term_pairing` / `term_paired {token}` /
+`term_exit` / `term_detached` / `term_error` (`termOnMessage`). The token and window size (only after a drag) are saved in
+`mcpSettings` (`termToken, termW, termH`). **Figma context:** UI → sandbox `figma-context-watch {on}` /
+`get-figma-context` (polled every 3 s while the terminal is ready); sandbox → UI `figma-context {context}`
+(`figmaContext()` in code.ts: file, page, selection with `path` of parent names, frames in the viewport);
+the UI forwards changes as `term_context`, the relay writes them to a file that a `UserPromptSubmit` hook
+prints into every prompt. A socket closed with code 4000 (another plugin window took
+the file) does not auto-reconnect.
 
 ---
 
@@ -162,6 +179,11 @@ The external `cursor-talk-to-figma-mcp` stdio server joins the same channel. See
   built-ins) ; **"Code (JSON)"** button → reveals **Name + Script(JSON)** fields. Select a chip OR
   fill Code, then **"Add function"** (footer). Code buttons get `icon:'code'`, `fn:'__script'`.
   `sizePanel()` fits the window to content (consistent 16px padding).
+- **Claude** (`openClaudeChat`, toolbar id `claude-chat`, cmd `__claude`): chat in the `#faq` container
+  (body classes `faq claude`, 480×460): header (status, Read only/Edit, New chat), messages
+  (`claudeChat.messages`: user · claude · tool · error · info), footer (selection hint, textarea, Send/Stop).
+  Opening it turns MCP on and connects. State lives for the plugin session; `claudeChat.session` is the
+  Claude Code session id used for `--resume`.
 - **FAQ** (`openFaq`): header + scrollable list (scrollbars hidden) + description.
 - **Reset dialog** (`openResetDialog`): compact prompt + Yes/No.
 - **Translate** (`renderLangs`): replaces toolbar with 9 language flags + Cancel.
