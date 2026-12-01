@@ -4908,9 +4908,60 @@ Processing annotation ${i + 1}/${annotations.length}:`,
         }
         prevSelIds = new Set(ids);
       }
+      var contextWatch = false;
+      function ancestorsPath(n) {
+        const names = [];
+        let cur = n.parent;
+        while (cur && cur.type !== "PAGE" && cur.type !== "DOCUMENT") {
+          names.unshift(cur.name);
+          cur = cur.parent;
+        }
+        if (names.length > 4) names.splice(1, names.length - 3, "\u2026");
+        return names.join(" \u203A ");
+      }
+      function figmaContext() {
+        const page = figma.currentPage;
+        const sel = page.selection;
+        const selection = sel.slice(0, 30).map((n) => ({
+          id: n.id,
+          name: n.name,
+          type: n.type,
+          width: Math.round(n.width),
+          height: Math.round(n.height),
+          path: ancestorsPath(n)
+        }));
+        const b = figma.viewport.bounds;
+        const hits = (x, y, w, h) => x < b.x + b.width && x + w > b.x && y < b.y + b.height && y + h > b.y;
+        const inView = [];
+        for (const top of page.children) {
+          if (inView.length >= 20) break;
+          if (!top.visible || !hits(top.x, top.y, top.width, top.height)) continue;
+          if (top.type === "SECTION") {
+            for (const c of top.children) {
+              if (inView.length >= 20) break;
+              if (c.visible && hits(top.x + c.x, top.y + c.y, c.width, c.height)) inView.push({ id: c.id, name: c.name, type: c.type, path: top.name });
+            }
+          } else inView.push({ id: top.id, name: top.name, type: top.type, path: "" });
+        }
+        return {
+          fileName: figma.root.name,
+          page: { id: page.id, name: page.name },
+          selectionCount: sel.length,
+          selection,
+          inView,
+          zoom: Math.round((figma.viewport.zoom || 1) * 100) / 100
+        };
+      }
+      function sendFigmaContext() {
+        figma.ui.postMessage({ type: "figma-context", context: figmaContext() });
+      }
       figma.on("selectionchange", () => {
         trackLastAdded();
         sendSelectionInfo();
+        if (contextWatch) sendFigmaContext();
+      });
+      figma.on("currentpagechange", () => {
+        if (contextWatch) sendFigmaContext();
       });
       trackLastAdded();
       sendSelectionInfo();
@@ -7210,6 +7261,9 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               channel: saved.channel || "",
               mode: saved.mode === "edit" ? "edit" : "read",
               pet: typeof saved.pet === "string" ? saved.pet : "auto",
+              termToken: typeof saved.termToken === "string" ? saved.termToken : "",
+              termW: Number(saved.termW) || 0,
+              termH: Number(saved.termH) || 0,
               port: 3055
             });
             break;
@@ -7220,7 +7274,11 @@ Processing annotation ${i + 1}/${annotations.length}:`,
               enabled: !!m.enabled,
               channel: String(m.channel || ""),
               mode: m.mode === "edit" ? "edit" : "read",
-              pet: ["auto", "claude", "deepseek", "kimi", "qwen", "chatgpt"].includes(m.pet) ? m.pet : "auto"
+              pet: ["auto", "claude", "deepseek", "kimi", "qwen", "chatgpt"].includes(m.pet) ? m.pet : "auto",
+              // The Claude terminal: the relay's token for this plugin and the window size.
+              termToken: /^[a-f0-9]{64}$/.test(String(m.termToken || "")) ? String(m.termToken) : "",
+              termW: Math.min(1600, Math.max(0, Math.round(Number(m.termW) || 0))),
+              termH: Math.min(1200, Math.max(0, Math.round(Number(m.termH) || 0)))
             });
             break;
           }
@@ -7375,6 +7433,13 @@ Processing annotation ${i + 1}/${annotations.length}:`,
             break;
           case "ds-unused":
             await dsUnused();
+            break;
+          case "figma-context-watch":
+            contextWatch = !!msg.on;
+            if (contextWatch) sendFigmaContext();
+            break;
+          case "get-figma-context":
+            sendFigmaContext();
             break;
           case "get-selection-brief": {
             const nodes = figma.currentPage.selection.slice(0, 50).map((n) => ({

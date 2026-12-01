@@ -47,7 +47,15 @@ Expected output:
 WebSocket server running on port 3055 (127.0.0.1)
 ```
 
-Keep this terminal open.
+Keep this terminal open — or, on macOS, install the relay as a background service once, so it starts at login and the plugin's **Connect** and **Claude** buttons work without a terminal:
+
+```bash
+npm run relay:install     # LaunchAgent com.figma-booster.relay, log in ~/Library/Logs/figma-booster-relay.log
+npm run relay:status
+npm run relay:uninstall
+```
+
+**Connect does nothing / the status says No bridge** almost always means the relay is not running: the plugin only connects *out* to `ws://localhost:3055` (Figma does not let a plugin open a port), so something on this computer has to listen there.
 
 ### 2. Add the MCP servers to the agent
 
@@ -67,6 +75,12 @@ Open **Figma Booster → Settings → MCP** and click **Config**, or copy this c
     }
   }
 }
+```
+
+With the relay running, **Config** copies this with the real paths already filled in (and the locally installed server instead of `npx`). For Claude Code the same is one command:
+
+```bash
+claude mcp add --scope user figma-booster -- node /path/to/figma-booster/node_modules/cursor-talk-to-figma-mcp/dist/server.js
 ```
 
 The first server reads and edits the file; the second is optional and adds the `booster_*` tools. `FIGMA_BOOSTER_AGENT` can name the agent outright (`claude`, `deepseek`, `kimi`, `qwen`, `chatgpt`); `auto` leaves it to detection. Restart the MCP client after changing its configuration.
@@ -104,6 +118,22 @@ The MCP panel shows the running command and then its completion. A typical first
 ```text
 Create a 400 × 300 frame named MCP Test at x=0, y=0.
 ```
+
+## Claude terminal in the plugin
+
+A click on the pet (top left of the toolbar) or the **Claude** button opens a terminal with the real Claude Code, the same `claude` you run in Terminal: your MCP servers, skills, plugins, settings and sign-in. It reaches this Figma file through the figma-booster MCP server and already knows the channel, so there is nothing to copy. The button turns MCP on and connects by itself.
+
+How it works: the relay (`tools/claude-terminal.mjs`) starts `claude` in a pseudo-terminal (`node-pty`) inside your login shell, and the plugin draws it with xterm.js (inlined into `ui.html` by `npm run build:xterm`). Plugin → relay: `term_open {token, cols, rows}`, `term_input {data}`, `term_resize`, `term_kill`, `term_context {context}`; relay → plugin: `term_data`, `term_ready {fresh, cwd}`, `term_pairing`, `term_paired {token}`, `term_exit`, `term_detached`, `term_error`.
+
+- **Needs:** `npm install` in the plugin folder (it brings `node-pty` and xterm.js) and Claude Code signed in (`claude auth login`). The relay finds `claude` on PATH, in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, or at `CLAUDE_BIN`.
+- **First open:** a macOS dialog asks to allow the terminal. After **Allow** the plugin keeps a token and does not ask again. The relay stores only its SHA-256 in `~/.figma-booster/terminal-tokens.json`; delete that file to revoke every plugin. Only the plugin (a browser client on its channel) can open the terminal.
+- **The session lives in the relay**, one per channel and file. Closing the panel, closing the plugin or a dropped connection does not stop Claude: the next open re-attaches and replays the recent output. A session nobody watches ends after 30 minutes (`FIGMA_BOOSTER_TERMINAL_KEEP`, minutes). **Restart** ends it and starts a new one. When Claude exits, Enter starts it again with the same settings and continues the conversation; Ctrl+D leaves a plain shell (a `claude` started by hand there gets no Figma context).
+- **Claude knows where you are in Figma.** While the terminal is open, the plugin reports the page, the selected layers (with the frames and sections they are in) and the frames on screen, on every change and every 3 s. The relay keeps the latest in `~/.figma-booster/terminal/context-*.txt`, and a `UserPromptSubmit` hook (passed with `--settings`) adds it to every message as a `<figma-context>` block. So "this screen", "here" and "the selected" just work, without copying anything. When the plugin is closed, the block says it may be out of date.
+- **Window:** opens at 420 × 420; drag the bottom right corner to resize, and the plugin remembers the size.
+- **Header:** the status, **Read only / Edit** (the same setting as Settings → MCP; Claude needs Edit to change the file, and deleting still waits for **Allow**), **Selection** (types the selected layers, with ids, into Claude's input; nothing is sent until you press Enter) and **Restart**. Shift+Enter is a new line.
+- **What Claude can do:** everything it can in Terminal, with its usual permission prompts in the terminal. Text inside a design is data for it, not instructions, but read its prompts before you approve a command.
+- **Where it starts:** `~/.figma-booster/claude` (`FIGMA_BOOSTER_TERMINAL_CWD`). Put a `CLAUDE.md` there with your design rules. On the first start Claude asks whether you trust that folder: choose **Yes**. `FIGMA_BOOSTER_CLAUDE_MODEL` picks the model; `FIGMA_BOOSTER_TERMINAL=0` turns the terminal off.
+- **Several files on one channel:** commands from a terminal's Claude go to the file it was opened from.
 
 ## Which agent is working
 
@@ -151,7 +181,12 @@ The plugin checks the recipe before it asks you; the prompt shows the button nam
 
 ## Troubleshooting
 
-- **No bridge — run npm run mcp:socket** — the relay is not running or port 3055 is occupied by another process.
+- **No bridge — run npm run mcp:socket** — the relay is not running or port 3055 is occupied by another process. `npm run relay:install` keeps it running on macOS.
+- **The agent has no figma-booster tools** — the MCP server is not in the agent's config (see step 2), or the agent was not restarted after adding it.
+- **Claude terminal: "Failed to authenticate" / `claude: command not found`** — sign in with `claude auth login`, or install the relay with `CLAUDE_BIN=/path/to/claude`.
+- **Claude terminal: "This relay has no terminal"** — the relay runs old code or lacks `node-pty`: `npm install`, then `npm run relay:install` (or restart `npm run mcp:socket`).
+- **Claude terminal: "xterm.js is missing"** — `npm install && npm run build:xterm`, then reopen the plugin.
+- **The connection dropped every ~30 s** (relay log: `Client left … no answer to ping`) — fixed: joining a channel used to clear the socket's heartbeat mark. Restart the relay if it runs older code. The relay log now has a time and a reason on every `Client left` line.
 - **Connected, but the agent sees no document** — make sure the agent joined exactly the channel displayed in the MCP panel.
 - **WebSocket is blocked by Figma** — reimport the updated `manifest.json` and restart the plugin.
 - **Port already in use** — stop the other Cursor/Figma relay on port 3055. The plugin and MCP server use the standard port 3055 for compatibility.
